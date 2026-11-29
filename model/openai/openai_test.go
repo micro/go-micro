@@ -7,6 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -239,5 +242,76 @@ func TestProvider_GenerateImageDefaultModel(t *testing.T) {
 	// gpt-image-1 is shut down on 2026-10-23.
 	if body["model"] != "gpt-image-2" {
 		t.Errorf("Expected default image model 'gpt-image-2', got %v", body["model"])
+	}
+}
+
+func TestGenerateImageCompatibleEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  int
+		data    string
+		want    []model.Image
+		wantErr string
+	}{
+		{
+			name: "success", status: http.StatusOK,
+			data: `{"data":[{"url":"https://example.com/a"},{"b64_json":"aGk="}]}`,
+			want: []model.Image{{URL: "https://example.com/a"}, {Base64: "aGk="}},
+		},
+		{
+			name: "partial", status: http.StatusOK,
+			data:    `{"data":[{"url":"https://example.com/a"},{"error":{"code":"1027","message":"image withheld"}}]}`,
+			want:    []model.Image{{URL: "https://example.com/a"}},
+			wantErr: "image 2 (1027): image withheld",
+		},
+		{
+			name: "failed entries", status: http.StatusOK,
+			data:    `{"data":[{"error":{"code":"1001","message":"timed out"}}]}`,
+			wantErr: "image 1 (1001): timed out",
+		},
+		{
+			name: "failed request", status: http.StatusUnprocessableEntity,
+			data: `{"type":"error","error":{"type":"unprocessable_entity_error","http_code":"422","message":"no image generated (1027)"},
+				"data":[{"error":{"code":"1027","message":"image withheld"}}],"request_id":"demo"}`,
+			wantErr: "no image generated (1027)",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/images/generations" || r.Header.Get("Authorization") != "Bearer test" {
+					t.Errorf("unexpected request method, path or authorization: %s %s", r.Method, r.URL.Path)
+				}
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if body["model"] != "MiniMax-H3-Image" || body["prompt"] != "a lighthouse" || body["n"] != float64(2) || body["output_format"] != "webp" {
+					t.Errorf("unexpected body: %v", body)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.data)
+			}))
+			defer server.Close()
+			provider := model.NewImage("openai", model.WithBaseURL(server.URL), model.WithAPIKey("test"))
+			resp, err := provider.GenerateImage(context.Background(), &model.ImageRequest{Prompt: "a lighthouse", Model: "MiniMax-H3-Image", N: 2, OutputFormat: "webp"})
+			if tc.wantErr == "" && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("error = %v, want %q", err, tc.wantErr)
+			}
+			if tc.want == nil {
+				if resp != nil {
+					t.Errorf("unexpected response: %+v", resp)
+				}
+			} else if resp == nil || !slices.Equal(resp.Images, tc.want) {
+				t.Errorf("response = %+v, want images %+v", resp, tc.want)
+			}
+			if got := calls.Load(); got != 1 {
+				t.Errorf("got %d requests, want 1", got)
+			}
+		})
 	}
 }

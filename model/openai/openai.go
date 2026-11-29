@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -295,6 +296,9 @@ func (p *Provider) GenerateImage(ctx context.Context, req *model.ImageRequest, o
 	if req.Size != "" {
 		apiReq["size"] = req.Size
 	}
+	if req.OutputFormat != "" {
+		apiReq["output_format"] = req.OutputFormat
+	}
 
 	reqBody, err := json.Marshal(apiReq)
 	if err != nil {
@@ -325,6 +329,10 @@ func (p *Provider) GenerateImage(ctx context.Context, req *model.ImageRequest, o
 		Data []struct {
 			URL     string `json:"url"`
 			B64JSON string `json:"b64_json"`
+			Error   *struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
 		} `json:"data"`
 	}
 
@@ -333,12 +341,20 @@ func (p *Provider) GenerateImage(ctx context.Context, req *model.ImageRequest, o
 	}
 
 	response := &model.ImageResponse{}
-	for _, d := range imgResp.Data {
+	var failures []error
+	for i, d := range imgResp.Data {
+		if d.Error != nil {
+			failures = append(failures, fmt.Errorf("image %d (%s): %s", i+1, d.Error.Code, d.Error.Message))
+			continue
+		}
 		response.Images = append(response.Images, model.Image{
 			URL:    d.URL,
 			Base64: d.B64JSON,
 		})
 	}
 
-	return response, nil
+	if len(failures) > 0 && len(response.Images) == 0 {
+		return nil, errors.Join(failures...)
+	}
+	return response, errors.Join(failures...)
 }
