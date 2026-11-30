@@ -105,6 +105,15 @@ fmt.Println(resp.Images[0].URL)
 
 Providers that support image generation: **Atlas Cloud**, **OpenAI**.
 
+For MiniMax H3, import `go-micro.dev/v6/model/openai` and use
+`model.NewImage("openai", model.WithBaseURL(baseURL), model.WithAPIKey(key))`.
+Set `baseURL` to `https://api.minimax.io` or `https://api.minimax.cn` to match
+the key's region. Pass `MiniMax-H3-Image` or `MiniMax-H3-Image-Highspeed` in
+`ImageRequest.Model`. Allow at least ten minutes for the request. A partial
+generation returns both the successful images and an error identifying each
+failed image. Handle both return values before deciding whether to request
+another image. Repeating a request can incur another charge.
+
 ### Video Generation (VideoModel)
 
 ```go
