@@ -243,8 +243,11 @@ func (c *kregistry) ListServices(opts ...registry.ListOption) ([]*registry.Servi
 		return nil, err
 	}
 
-	// svcs mapped by name+version
-	svcs := make(map[string]*registry.Service)
+	type serviceKey struct {
+		Name    string
+		Version string
+	}
+	svcs := make(map[serviceKey]*registry.Service)
 
 	for _, pod := range pods.Items {
 		if pod.Status.Phase != podRunning || pod.Metadata.DeletionTimestamp != "" {
@@ -263,9 +266,10 @@ func (c *kregistry) ListServices(opts ...registry.ListOption) ([]*registry.Servi
 				continue
 			}
 
-			s, ok := svcs[svc.Name+svc.Version]
+			key := serviceKey{Name: svc.Name, Version: svc.Version}
+			s, ok := svcs[key]
 			if !ok {
-				svcs[svc.Name+svc.Version] = &svc
+				svcs[key] = &svc
 				continue
 			}
 
