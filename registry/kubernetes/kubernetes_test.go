@@ -340,6 +340,39 @@ func TestGetServiceTwoVersionsTwoPods(t *testing.T) {
 	}
 }
 
+func TestListServicesNameVersionPairs(t *testing.T) {
+	r := setupRegistry()
+	defer teardownRegistry()
+
+	services := []*registry.Service{
+		{Name: "orders", Version: "12"},
+		{Name: "orders1", Version: "2"},
+		{Name: "orders", Version: "12"},
+		{Name: "orders", Version: "2"},
+	}
+	for i, svc := range services {
+		register(t, r, fmt.Sprintf("pod-%d", i), svc)
+	}
+	got, err := r.ListServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d services, want 3 distinct name/version pairs", len(got))
+	}
+	for _, svc := range got {
+		var want []*registry.Node
+		for _, input := range services {
+			if input.Name == svc.Name && input.Version == svc.Version {
+				want = append(want, input.Nodes...)
+			}
+		}
+		if len(want) == 0 || len(svc.Nodes) != len(want) || !hasNodes(svc.Nodes, want) {
+			t.Errorf("%s/%s: nodes = %+v, want %+v", svc.Name, svc.Version, svc.Nodes, want)
+		}
+	}
+}
+
 func TestListServices(t *testing.T) {
 	r := setupRegistry()
 	defer teardownRegistry()
