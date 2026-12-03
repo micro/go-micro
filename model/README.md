@@ -379,12 +379,13 @@ m := model.New("minimax",
 Default model: `MiniMax-M3.1-Flash`
 Default base URL: `https://api.minimax.io`
 
-MiniMax-M3.1-Flash and MiniMax-M3 use the chat completions endpoint. To use the
-China endpoint, set `model.WithBaseURL("https://api.minimax.cn")`. Explicit model
-IDs, including saved legacy IDs and custom deployments, are preserved.
+Select MiniMax M4 with `model.WithModel("MiniMax-M4")`. It supports a 1,000,000-token
+context window and up to 262,144 output tokens. M4, M3.1 Flash, and M3 use Chat
+Completions. For the China endpoint, set `model.WithBaseURL("https://api.minimax.cn")`.
+Explicit model IDs, including saved legacy IDs and custom deployments, are preserved.
 
-Flash uses adaptive thinking only. `model.WithEffort` accepts `low`, `medium`,
-`high`, `xhigh`, or `max`; omitting it retains the API default (`max`). Disabling
+M4 and Flash always use adaptive thinking. `model.WithEffort` accepts `low`, `medium`,
+`high`, `xhigh`, or `max`. Omitting it retains the API default (`max`). Disabling
 thinking or selecting an unsupported effort returns an error before sending a
 request. M3 supports adaptive or disabled thinking and ignores reasoning effort.
 These settings apply to generation, streaming, and tool follow-ups. Returned

@@ -30,6 +30,12 @@ func TestRequestBoundary(t *testing.T) {
 				{name: "flash-high", effort: "high", wantEffort: "high", thinking: "adaptive"},
 				{name: "flash-xhigh", effort: "xhigh", wantEffort: "xhigh", thinking: "adaptive"},
 				{name: "flash-max", effort: "max", wantEffort: "max", thinking: "adaptive", mode: model.ThinkingAdaptive},
+				{name: "m4-default", selected: "MiniMax-M4", thinking: "adaptive"},
+				{name: "m4-low", selected: "MiniMax-M4", effort: "low", wantEffort: "low", thinking: "adaptive"},
+				{name: "m4-medium", selected: "MiniMax-M4", effort: "medium", wantEffort: "medium", thinking: "adaptive"},
+				{name: "m4-high", selected: "MiniMax-M4", effort: "high", wantEffort: "high", thinking: "adaptive"},
+				{name: "m4-xhigh", selected: "MiniMax-M4", effort: "xhigh", wantEffort: "xhigh", thinking: "adaptive"},
+				{name: "m4-max", selected: "MiniMax-M4", effort: "max", wantEffort: "max", thinking: "adaptive", mode: model.ThinkingAdaptive},
 				{name: "saved-m3", selected: "MiniMax-M3", effort: "high", mode: model.ThinkingDisabled, thinking: "disabled"},
 				{name: "m3-adaptive", selected: "MiniMax-M3", mode: model.ThinkingAdaptive, thinking: "adaptive"},
 				{name: "legacy", selected: "MiniMax-M2.7", effort: "high", wantEffort: "high"},
@@ -153,23 +159,27 @@ func TestRequestBoundary(t *testing.T) {
 	}
 }
 
-func TestFlashRejectsUnsupportedOptionsBeforeHTTP(t *testing.T) {
+func TestAdaptiveModelsRejectUnsupportedOptionsBeforeHTTP(t *testing.T) {
 	original := http.DefaultClient
 	http.DefaultClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Error("invalid options reached transport")
 		return nil, fmt.Errorf("unexpected HTTP request")
 	})}
 	t.Cleanup(func() { http.DefaultClient = original })
-	for _, option := range []model.Option{model.WithThinking(model.ThinkingDisabled), model.WithEffort("none"), model.WithEffort("invalid")} {
-		p := NewProvider(model.WithAPIKey("test-key"), option)
-		if _, err := p.Generate(context.Background(), &model.Request{Prompt: "hello"}); err == nil {
-			t.Error("Generate accepted invalid options")
-		}
-		if _, err := p.Generate(context.Background(), &model.Request{Prompt: "hello"}, model.WithTokenHandler(func(string) {})); err == nil {
-			t.Error("streaming Generate accepted invalid options")
-		}
-		if _, err := p.Stream(context.Background(), &model.Request{Prompt: "hello"}); err == nil {
-			t.Error("Stream accepted invalid options")
-		}
+	for _, name := range []string{"MiniMax-M3.1-Flash", "MiniMax-M4"} {
+		t.Run(name, func(t *testing.T) {
+			for _, option := range []model.Option{model.WithThinking(model.ThinkingDisabled), model.WithEffort("none"), model.WithEffort("invalid")} {
+				p := NewProvider(model.WithAPIKey("test-key"), model.WithModel(name), option)
+				if _, err := p.Generate(context.Background(), &model.Request{Prompt: "hello"}); err == nil {
+					t.Error("Generate accepted invalid options")
+				}
+				if _, err := p.Generate(context.Background(), &model.Request{Prompt: "hello"}, model.WithTokenHandler(func(string) {})); err == nil {
+					t.Error("streaming Generate accepted invalid options")
+				}
+				if _, err := p.Stream(context.Background(), &model.Request{Prompt: "hello"}); err == nil {
+					t.Error("Stream accepted invalid options")
+				}
+			}
+		})
 	}
 }
