@@ -18,6 +18,7 @@ type Decider interface {
 Deciders evaluate named questions against input and return values and probabilities.
 They are registered separately from text-generation providers.
 [TypeSafe](typesafe/README.md) implements yes/no probabilities, choices, and scores.
+[Cloudflare Clairic](cloudflare/README.md) returns typed boolean, text, number and date answers.
 
 ### Text Generation (Model)
 
@@ -296,6 +297,25 @@ URL of `https://example.com/api` sends chat requests to
 `https://example.com/api/v1/chat/completions`. The CLI also accepts `--base_url`.
 Streaming, tool calling and other features depend on what the endpoint and
 selected model actually support.
+
+### Cloudflare Workers AI
+
+Cloudflare chat models use the existing OpenAI provider:
+
+```sh
+export MICRO_AI_PROVIDER=openai
+export MICRO_AI_BASE_URL="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai"
+export MICRO_AI_API_KEY="$CLOUDFLARE_API_TOKEN"
+export MICRO_AI_MODEL=@cf/meta/llama-3.1-8b-instruct
+micro chat
+```
+
+Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` to your account ID and
+Workers AI token first. The base URL excludes `/v1`; Go Micro appends it.
+Streaming and tool support depend on the selected model. This covers Chat
+Completions, not every Workers AI task or its Responses API.
+
+Clairic uses a different API: see the [Cloudflare decider](cloudflare/README.md).
 
 ### Google Gemini
 

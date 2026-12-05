@@ -10,7 +10,7 @@ type Decider interface {
 	String() string
 }
 
-// QuestionType identifies the kind of decision.
+// QuestionType identifies the kind of decision. Supported types depend on the provider.
 type QuestionType string
 
 const (
@@ -20,6 +20,11 @@ const (
 	Choice QuestionType = "choice"
 	// Score rates input against ordered levels.
 	Score QuestionType = "score"
+	// Boolean, Text, Number and Date return typed values in Answer.Value.
+	Boolean QuestionType = "boolean"
+	Text    QuestionType = "text"
+	Number  QuestionType = "number"
+	Date    QuestionType = "date"
 )
 
 // Question describes a decision. Instructions may be text, an object, or an array.
@@ -43,12 +48,16 @@ type DecisionRequest struct {
 // Answer contains the value for its Type. Noul is a probability in [0,1];
 // Choice is an option name; Score is a weighted level index.
 type Answer struct {
+	// Value holds a bool, string, float64, or nil for typed decisions.
+	// Date values are ISO date strings. A nil value means no answer was determined.
+	Value         any                `json:"value,omitempty"`
 	Type          QuestionType       `json:"type"`
 	Noul          float64            `json:"noul"`
 	Choice        string             `json:"choice"`
 	Score         float64            `json:"score"`
 	Probabilities map[string]float64 `json:"probabilities,omitempty"`
-	// Confidence is returned for Choice and Score, not Noul.
+	// Confidence is provider-specific; see the provider documentation.
+	// TypeSafe returns it for Choice and Score, not Noul.
 	Confidence float64        `json:"confidence"`
 	Legend     map[string]any `json:"legend,omitempty"`
 }
