@@ -11,6 +11,10 @@ Each example can be run with `go run .` from its directory unless its README say
 otherwise. If you are new to the repo, start with the [examples wayfinding index](./INDEX.md)
 or follow the first-agent path below instead of reading the directories alphabetically.
 
+## Apps
+
+[`app`](./app/) runs a task service, a session-aware agent and a browser UI in one executable, with a no-key demo mode.
+
 ## Recommended first-agent path
 
 This path is the canonical services → agents route through the examples map. Debugging and observability wayfinding stays nearby once the first run works.
