@@ -42,6 +42,7 @@ type application struct {
 	started   bool
 	stopped   bool
 	services  []service.Service
+	broker    broker.Broker
 	web       web.Service
 	http      *http.Server
 }
@@ -127,6 +128,10 @@ func (a *application) Start() (err error) {
 			return fmt.Errorf("agent %q must explicitly select its services", g.Name())
 		}
 	}
+	if err = a.opts.Broker.Connect(); err != nil {
+		return err
+	}
+	a.broker = sharedBroker{a.opts.Broker}
 	components := append([]service.Service(nil), a.opts.Services...)
 	for _, g := range a.opts.Agents {
 		host := service.New(service.Name(g.Name()), service.Address("127.0.0.1:0"), service.Store(g.Options().Store))
@@ -139,7 +144,7 @@ func (a *application) Start() (err error) {
 		components = append(components, host)
 	}
 	for _, s := range components {
-		if err = s.Handle(resources{a.opts.Registry, a.opts.Broker, a.opts.Wrappers}); err != nil {
+		if err = s.Handle(resources{a.opts.Registry, a.broker, a.opts.Wrappers}); err != nil {
 			return err
 		}
 		if err = s.Start(); err != nil {
@@ -205,6 +210,9 @@ func (a *application) stop() error {
 	for i := len(a.services) - 1; i >= 0; i-- {
 		errs = append(errs, a.services[i].Stop())
 	}
+	if a.broker != nil {
+		errs = append(errs, a.opts.Broker.Disconnect())
+	}
 	return errors.Join(errs...)
 }
 
@@ -231,3 +239,10 @@ func (r resources) Register(o *service.Options) error {
 	o.Broker = r.broker
 	return nil
 }
+
+// The app owns the connection. Individual servers must not disconnect it
+// while other services are still finishing their shutdown hooks.
+type sharedBroker struct{ broker.Broker }
+
+func (sharedBroker) Connect() error    { return nil }
+func (sharedBroker) Disconnect() error { return nil }

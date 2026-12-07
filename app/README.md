@@ -23,7 +23,7 @@ if err := application.Run(); err != nil {
 
 See [the runnable tasks app](../examples/app) for the service, agent and UI definitions, authentication and per-user sessions.
 
-The app shares an in-memory registry and broker, starts services before serving HTTP, and hosts each agent as a service. `Registry` and `Broker` replace those defaults. Services and agents must be unstarted and owned by the app; agents must explicitly select their tools with `agent.Services(...)`. A supplied service keeps its other client/server settings. Agent RPC listeners bind to loopback; the default web address is `127.0.0.1:8080`.
+The app owns the broker connection until every service has stopped, including startup rollback. Services share broker handles whose connection lifecycle is managed by the app. It defaults to an in-memory registry and broker, starts services before serving HTTP, and hosts each agent as a service. `Registry` and `Broker` replace those defaults. Services and agents must be unstarted and owned by the app; agents must explicitly select their tools with `agent.Services(...)`. A supplied service keeps its other client/server settings. Agent RPC listeners bind to loopback; the default web address is `127.0.0.1:8080`.
 
 `Run` waits for a signal, cancellation of the configured context, or `Stop`. `Start` and `Stop` support embedding. Startup failure stops components already started; shutdown drains HTTP requests for up to five seconds, then stops services in reverse order. A stopped app cannot be restarted. Configure it before starting; `Init` has no effect afterwards. The app configures services through their lifecycle registration hook without parsing command-line flags.
 

@@ -191,7 +191,8 @@ func TestResourcesConfigureServiceWithoutCLI(t *testing.T) {
 	if svc.Options().Registry != reg || svc.Server().Options().Registry != reg || svc.Client().Options().Registry != reg {
 		t.Fatal("inconsistent service registry")
 	}
-	if svc.Options().Broker != b || svc.Server().Options().Broker != b || svc.Client().Options().Broker != b {
+	shared := svc.Options().Broker
+	if a.Options().Broker != b || shared == nil || svc.Server().Options().Broker != shared || svc.Client().Options().Broker != shared {
 		t.Fatal("inconsistent service broker")
 	}
 }
