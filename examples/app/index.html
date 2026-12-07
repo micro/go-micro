@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tasks · Go Micro app prototype</title>
+    <style>
+      :root {
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        color: #202c2a;
+        background: #f5f6f3;
+        --green: #17694f;
+        --line: #dce3dd;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      button,
+      input {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #7bbda7;
+        outline-offset: 3px;
+      }
+      header {
+        max-width: 1180px;
+        margin: auto;
+        padding: 28px 32px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        font-weight: 650;
+      }
+      .mark {
+        background: var(--green);
+        color: white;
+        border-radius: 9px;
+        padding: 5px 11px;
+        font-size: 22px;
+      }
+      .muted {
+        color: #65716c;
+      }
+      .badge {
+        font-size: 12px;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 5px 12px;
+        background: white;
+      }
+      main {
+        max-width: 1180px;
+        margin: auto;
+        padding: 44px 32px;
+      }
+      h1 {
+        font-size: 36px;
+        letter-spacing: -1.5px;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0;
+      }
+      .intro {
+        margin: 0 0 30px;
+        color: #65716c;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1.1fr 1fr;
+        gap: 24px;
+      }
+      .panel {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      .panel-head {
+        padding: 22px 24px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .panel-body {
+        padding: 24px;
+      }
+      .sub {
+        font-size: 12px;
+        color: #65716c;
+      }
+      form {
+        display: flex;
+        gap: 10px;
+      }
+      input {
+        width: 100%;
+        min-width: 0;
+        border: 1px solid #ccd7cf;
+        border-radius: 8px;
+        padding: 11px 12px;
+        color: inherit;
+        background: white;
+      }
+      button.primary {
+        background: var(--green);
+        border: 1px solid var(--green);
+        color: white;
+        border-radius: 8px;
+        padding: 10px 18px;
+        white-space: nowrap;
+      }
+      .empty {
+        text-align: center;
+        padding: 54px 15px;
+        color: #65716c;
+      }
+      .empty strong {
+        display: block;
+        color: #354b40;
+        font-weight: 550;
+        margin-bottom: 6px;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 20px 0 0;
+      }
+      li {
+        display: flex;
+        gap: 13px;
+        align-items: center;
+        border-top: 1px solid #edf0eb;
+        padding: 17px 0;
+      }
+      .check {
+        border: 1px solid #bbcbbf;
+        background: white;
+        width: 23px;
+        height: 23px;
+        border-radius: 50%;
+        flex: none;
+        padding: 0;
+      }
+      .done {
+        background: #e6f1ea;
+        color: var(--green);
+        border-color: #bcd9c8;
+      }
+      .title {
+        overflow-wrap: anywhere;
+      }
+      .completed {
+        text-decoration: line-through;
+        color: #77847b;
+      }
+      .id {
+        margin-left: auto;
+        color: #8b968f;
+        font-size: 12px;
+      }
+      .conversation {
+        height: 340px;
+        overflow-y: auto;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .message {
+        max-width: 94%;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 14px;
+      }
+      .message.user {
+        align-self: flex-end;
+        background: #edf5ef;
+        border-radius: 12px;
+        padding: 12px 16px;
+      }
+      .message.agent {
+        border-left: 2px solid #a8c7b5;
+        padding: 4px 0 4px 14px;
+      }
+      .message.error {
+        color: #a02d2d;
+      }
+      .tools {
+        font:
+          12px/1.5 ui-monospace,
+          monospace;
+        color: #65716c;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin-top: 8px;
+      }
+      .chat-bottom {
+        border-top: 1px solid var(--line);
+        padding: 20px 24px;
+      }
+      .hint {
+        font-size: 12px;
+        color: #65716c;
+        margin: 12px 0 0;
+      }
+      .notice {
+        border: 1px solid #ddd7b7;
+        background: #fffdf2;
+        color: #756437;
+        font-size: 12px;
+        padding: 8px 14px;
+        border-radius: 8px;
+        margin: 0 0 20px;
+      }
+      .error-banner {
+        color: #a02d2d;
+        min-height: 24px;
+        font-size: 13px;
+        margin-top: 10px;
+      }
+      footer {
+        margin-top: 28px;
+        font-size: 12px;
+        color: #65716c;
+      }
+      .flow {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+      }
+      .flow span {
+        border: 1px solid var(--line);
+        padding: 5px 10px;
+        border-radius: 5px;
+        background: #fafbf9;
+      }
+      @media (max-width: 720px) {
+        header {
+          padding: 20px;
+        }
+        main {
+          padding: 28px 20px;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        h1 {
+          font-size: 30px;
+        }
+        .panel-body,
+        .panel-head,
+        .conversation,
+        .chat-bottom {
+          padding: 20px;
+        }
+        .conversation {
+          height: 270px;
+        }
+        .badge {
+          font-size: 11px;
+        }
+        .intro {
+          margin-bottom: 20px;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        button {
+          transition: background 0.15s;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="mark">m</span> Tasks
+        <span class="muted" style="font-weight: 400">/ app prototype</span>
+      </div>
+      <span class="badge">Go Micro v6.18.0</span>
+    </header>
+    <main>
+      <h1>One task list. Two ways to work.</h1>
+      <p class="intro">
+        Use the app directly, or ask the agent. Both use the same task service.
+      </p>
+      <p id="mode" class="notice" hidden></p>
+      <div class="grid">
+        <section class="panel" aria-labelledby="tasks-title">
+          <div class="panel-head">
+            <h2 id="tasks-title">Your tasks</h2>
+            <span id="count" class="sub">0 open</span>
+          </div>
+          <div class="panel-body">
+            <form id="create">
+              <input
+                id="title"
+                aria-label="New task"
+                placeholder="What needs doing?"
+                maxlength="200"
+                required
+                autocomplete="off"
+              /><button class="primary">Add</button>
+            </form>
+            <div id="task-error" role="alert" class="error-banner"></div>
+            <ul id="tasks"></ul>
+            <div id="empty" class="empty">
+              <strong>A clear place to start</strong>Add a task here, or ask the
+              agent to create one.
+            </div>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="agent-title">
+          <div class="panel-head">
+            <h2 id="agent-title">Task agent</h2>
+            <span class="sub" id="user">Connected to tasks</span>
+          </div>
+          <div id="chat" class="conversation" role="log" aria-live="polite">
+            <div class="message agent">
+              I can list, add and complete tasks. What would you like to do?
+            </div>
+          </div>
+          <div class="chat-bottom">
+            <form id="ask">
+              <input
+                id="prompt"
+                aria-label="Message the agent"
+                placeholder="Add task Review the proposal"
+                maxlength="4000"
+                required
+                autocomplete="off"
+              /><button class="primary">Send</button
+              ><button type="button" id="stop" hidden>Stop</button>
+            </form>
+            <p class="hint" id="hint">
+              Changes made by the agent appear in your task list.
+            </p>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <div class="flow">
+          <span>UI → service</span><span>UI → agent → service</span>
+        </div>
+        One process · Private user workspace · Tasks and conversation reset on
+        restart
+      </footer>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      async function api(path, body) {
+        const r = await fetch(
+          path,
+          body === undefined
+            ? {}
+            : {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+              },
+        );
+        if (!r.ok) throw new Error(await r.text());
+        return r.json();
+      }
+      function message(text, kind) {
+        const el = document.createElement("div");
+        el.className = "message " + kind;
+        el.textContent = text;
+        $("chat").append(el);
+        $("chat").scrollTop = $("chat").scrollHeight;
+        return el;
+      }
+      async function refresh() {
+        const data = await api("/api/tasks");
+        $("tasks").replaceChildren();
+        $("empty").hidden = data.tasks.length > 0;
+        $("count").textContent =
+          data.tasks.filter((t) => !t.done).length + " open";
+        for (const t of data.tasks) {
+          const row = document.createElement("li");
+          const b = document.createElement("button");
+          b.className = "check" + (t.done ? " done" : "");
+          b.textContent = t.done ? "✓" : "";
+          b.disabled = t.done;
+          b.setAttribute(
+            "aria-label",
+            t.done ? "Completed: " + t.title : "Complete: " + t.title,
+          );
+          b.onclick = async () => {
+            b.disabled = true;
+            try {
+              await api("/api/tasks/complete", { id: t.id });
+              await refresh();
+            } catch (e) {
+              $("task-error").textContent = e.message;
+              b.disabled = false;
+            }
+          };
+          const title = document.createElement("span");
+          title.className = "title" + (t.done ? " completed" : "");
+          title.textContent = t.title;
+          const id = document.createElement("span");
+          id.className = "id";
+          id.textContent = "#" + t.id;
+          row.append(b, title, id);
+          $("tasks").append(row);
+        }
+      }
+      $("create").onsubmit = async (e) => {
+        e.preventDefault();
+        const b = e.target.querySelector("button");
+        b.disabled = true;
+        $("task-error").textContent = "";
+        try {
+          await api("/api/tasks", { title: $("title").value });
+          $("title").value = "";
+          await refresh();
+          $("title").focus();
+        } catch (err) {
+          $("task-error").textContent = err.message;
+        } finally {
+          b.disabled = false;
+        }
+      };
+      let active;
+      $("stop").onclick = () => active?.abort();
+      async function streamChat(text, signal, onEvent) {
+        const r = await fetch("/api/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+          },
+          body: JSON.stringify({ message: text }),
+          signal,
+        });
+        if (!r.ok) throw new Error(await r.text());
+        const reader = r.body.getReader(),
+          decoder = new TextDecoder();
+        let buffer = "",
+          done = false;
+        try {
+          while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            buffer += decoder.decode(chunk.value, { stream: true });
+            let end;
+            while ((end = buffer.indexOf("\n\n")) >= 0) {
+              const frame = buffer.slice(0, end);
+              buffer = buffer.slice(end + 2);
+              const line = frame
+                .split("\n")
+                .find((l) => l.startsWith("data: "));
+              if (!line) continue;
+              const data = JSON.parse(line.slice(6));
+              if (data.error) throw new Error(data.error);
+              if (data.Type === "done") done = true;
+              onEvent(data);
+            }
+          }
+          if (!done)
+            throw new Error(
+              "The response ended before the agent finished. Check the task list before retrying.",
+            );
+        } finally {
+          await reader.cancel().catch(() => {});
+          reader.releaseLock();
+        }
+      }
+      $("ask").onsubmit = async (e) => {
+        e.preventDefault();
+        const text = $("prompt").value.trim();
+        if (!text) return;
+        const b = e.target.querySelector("button");
+        b.disabled = true;
+        $("prompt").disabled = true;
+        $("stop").hidden = false;
+        active = new AbortController();
+        message(text, "user");
+        $("prompt").value = "";
+        const pending = message("Working…", "agent");
+        let output = "";
+        const trace = document.createElement("div");
+        trace.className = "tools";
+        pending.after(trace);
+        try {
+          await streamChat(text, active.signal, (event) => {
+            if (event.Type === "token") {
+              output += event.Token;
+              pending.textContent = output;
+            }
+            if (event.Type === "tool_start")
+              trace.textContent += "Running " + event.ToolCall.Name + "\n";
+            if (event.Type === "tool_end")
+              trace.textContent += "Finished " + event.ToolCall.Name + "\n";
+            if (event.Type === "done")
+              pending.textContent = event.Response.Reply || output || "Done.";
+            $("chat").scrollTop = $("chat").scrollHeight;
+          });
+        } catch (err) {
+          pending.className =
+            "message " + (err.name === "AbortError" ? "agent" : "error");
+          pending.textContent =
+            err.name === "AbortError"
+              ? "Stopped. Any completed task changes remain."
+              : err.message;
+        } finally {
+          try {
+            await refresh();
+          } catch (err) {
+            $("task-error").textContent = err.message;
+          }
+          active = null;
+          $("stop").hidden = true;
+          b.disabled = false;
+          $("prompt").disabled = false;
+          $("prompt").focus();
+          $("chat").scrollTop = $("chat").scrollHeight;
+        }
+      };
+      (async () => {
+        try {
+          const c = await api("/api/config");
+          $("user").textContent = c.user + " · private tasks";
+          $("mode").hidden = false;
+          $("mode").textContent = c.demo
+            ? "Scripted demo · No AI requests. The agent still discovers and calls the real task service."
+            : "Live model · Messages and task tool results are sent to your configured provider.";
+          if (c.demo)
+            $("hint").textContent =
+              "Try “list tasks”, “add task …” or “complete task 1”.";
+          await refresh();
+        } catch (e) {
+          $("task-error").textContent = e.message;
+        }
+      })();
+    </script>
+  </body>
+</html>
