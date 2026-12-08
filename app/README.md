@@ -1,6 +1,12 @@
 # App
 
-Run services, agents and a web interface in one process.
+Run services, agents and a web interface in one process. `app` owns composition
+and lifecycle; `web` supplies HTTP routes and static asset handling.
+
+With the current source CLI, generate a starter using `micro new myapp --type app`,
+then run `micro run` inside `myapp` and open http://127.0.0.1:8080.
+The service works without a model; configure a provider to use the agent.
+See the [CLI instructions](../cmd/micro/cli) for source-version setup.
 
 ```go
 application := app.New(

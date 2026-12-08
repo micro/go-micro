@@ -18,6 +18,7 @@ import (
 	"go-micro.dev/v6/client"
 	"go-micro.dev/v6/model"
 	"go-micro.dev/v6/registry"
+	"go-micro.dev/v6/selector"
 	"go-micro.dev/v6/server"
 	"go-micro.dev/v6/service"
 	"go-micro.dev/v6/web"
@@ -225,7 +226,13 @@ type resources struct {
 }
 
 func (r resources) Register(o *service.Options) error {
-	if err := o.Client.Init(client.Registry(r.registry), client.Broker(r.broker)); err != nil {
+	optsClient := []client.Option{}
+	// Isolate the default selector before changing discovery for this app.
+	if o.Client.Options().Selector == selector.DefaultSelector {
+		optsClient = append(optsClient, client.Selector(selector.NewSelector(selector.Registry(r.registry))))
+	}
+	optsClient = append(optsClient, client.Registry(r.registry), client.Broker(r.broker))
+	if err := o.Client.Init(optsClient...); err != nil {
 		return err
 	}
 	opts := []server.Option{server.Registry(r.registry), server.Broker(r.broker)}

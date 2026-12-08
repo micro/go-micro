@@ -659,7 +659,7 @@ func printBanner(services []*serviceProcess, gw *gateway.Gateway, watching bool,
 func init() {
 	cmd.Register(&cli.Command{
 		Name:  "run",
-		Usage: "Build, run, and watch services",
+		Usage: "Build, run, and watch services, agents and apps",
 		Description: `Build and run services in a directory, watch for changes, and show logs.
 Use micro chat to talk to an agent and micro gateway to expose services.
 

@@ -12,6 +12,7 @@ import (
 	"go-micro.dev/v6/agent"
 	. "go-micro.dev/v6/app"
 	"go-micro.dev/v6/broker"
+	"go-micro.dev/v6/client"
 	"go-micro.dev/v6/cmd"
 	"go-micro.dev/v6/metadata"
 	"go-micro.dev/v6/registry"
@@ -238,5 +239,36 @@ func TestStartupHookCanReadOptions(t *testing.T) {
 	}
 	if err := a.Stop(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAppsKeepIndependentDiscovery(t *testing.T) {
+	first := service.New(service.Name("first"), service.Address("127.0.0.1:0"))
+	second := service.New(service.Name("second"), service.Address("127.0.0.1:0"))
+	for _, svc := range []service.Service{first, second} {
+		if err := svc.Handle(&Identity{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := New(Services(first))
+	b := New(Services(second))
+	if err := a.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer a.Stop()
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer b.Stop()
+	for _, svc := range []service.Service{first, second} {
+		var rsp IdentityResponse
+		ctx := metadata.Set(context.Background(), "user", svc.Name())
+		req := svc.Client().NewRequest(svc.Name(), "Identity.Read", &IdentityRequest{}, client.WithContentType("application/json"))
+		if err := svc.Client().Call(ctx, req, &rsp); err != nil {
+			t.Fatal(err)
+		}
+		if rsp.User != svc.Name() {
+			t.Fatalf("identity = %q", rsp.User)
+		}
 	}
 }
