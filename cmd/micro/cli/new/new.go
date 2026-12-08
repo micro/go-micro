@@ -3,9 +3,11 @@ package new
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"go/build"
+	"go/format"
 	"io"
 	"os"
 	"os/exec"
@@ -28,6 +30,7 @@ import (
 )
 
 type config struct {
+	NoMCP bool
 	// foo
 	Alias string
 	// github.com/micro/foo
@@ -94,18 +97,22 @@ func write(c config, file, tmpl string) error {
 		},
 	}
 
-	f, err := os.Create(file)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
 	t, err := template.New("f").Funcs(fn).Parse(tmpl)
 	if err != nil {
 		return err
 	}
-
-	return t.Execute(f, c)
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, c); err != nil {
+		return err
+	}
+	data := buf.Bytes()
+	if strings.HasSuffix(file, ".go") {
+		data, err = format.Source(data)
+		if err != nil {
+			return fmt.Errorf("format %s: %w", file, err)
+		}
+	}
+	return os.WriteFile(file, data, 0644)
 }
 
 func create(c config) error {
@@ -167,17 +174,58 @@ func addFileToTree(root treeprint.Tree, file string) {
 	}
 }
 
-func Run(ctx *cli.Context) error {
-	// Accept the common name-first spelling: micro new weather --agent.
-	withAgent := ctx.Bool("agent")
-	for _, arg := range ctx.Args().Tail() {
-		if arg != "--agent" {
-			return fmt.Errorf("unexpected argument %q; place options before the service name", arg)
+// projectType accepts options before or after the project name.
+func projectType(ctx *cli.Context) (string, error) {
+	kind := ctx.String("type")
+	legacy := ctx.Bool("agent")
+	args := ctx.Args().Tail()
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--agent":
+			legacy = true
+		case arg == "--type" || strings.HasPrefix(arg, "--type="):
+			value := strings.TrimPrefix(arg, "--type=")
+			if arg == "--type" {
+				i++
+				if i == len(args) {
+					return "", fmt.Errorf("--type requires service, agent or app")
+				}
+				value = args[i]
+			}
+			if kind != "" && kind != value {
+				return "", fmt.Errorf("conflicting project types")
+			}
+			kind = value
+		default:
+			return "", fmt.Errorf("unexpected argument %q; place other options before the project name", arg)
 		}
-		withAgent = true
 	}
-	if withAgent && (ctx.Bool("proto") || (ctx.String("template") != "" && ctx.String("template") != "default") || ctx.String("prompt") != "") {
-		return fmt.Errorf("--agent uses the default Go handler template; omit --proto, --template and --prompt")
+	if legacy {
+		if kind != "" && kind != "agent" {
+			return "", fmt.Errorf("--agent conflicts with --type %s", kind)
+		}
+		kind = "agent"
+	}
+	if kind == "" {
+		kind = "service"
+	}
+	switch kind {
+	case "service", "agent", "app":
+		return kind, nil
+	default:
+		return "", fmt.Errorf("unknown type %q: choose service, agent or app", kind)
+	}
+}
+
+func Run(ctx *cli.Context) error {
+	kind, err := projectType(ctx)
+	if err != nil {
+		return err
+	}
+	withAgent := kind == "agent"
+	if kind != "service" && (ctx.Bool("proto") || (ctx.String("template") != "" && ctx.String("template") != "default") || ctx.String("prompt") != "") {
+		return fmt.Errorf("--type %s uses plain Go handlers; omit --proto, --template and --prompt", kind)
 	}
 	// Handle --prompt: design services with AI, then generate each one
 	if prompt := ctx.String("prompt"); prompt != "" {
@@ -216,7 +264,7 @@ func Run(ctx *cli.Context) error {
 	}
 	goDir = filepath.Join(goPath, "src", path.Clean(dir))
 
-	noMCP := ctx.Bool("no-mcp") || withAgent
+	noMCP := ctx.Bool("no-mcp") || kind != "service"
 	templateName := ctx.String("template")
 
 	// The default template is protoless: handlers are registered by
@@ -226,6 +274,7 @@ func Run(ctx *cli.Context) error {
 	useProto := ctx.Bool("proto") || (templateName != "" && templateName != "default")
 
 	c := config{
+		NoMCP:        noMCP,
 		Alias:        dir,
 		Comments:     nil,
 		Dir:          dir,
@@ -236,7 +285,16 @@ func Run(ctx *cli.Context) error {
 		MicroReplace: microReplace(),
 	}
 
-	if useProto {
+	if kind == "app" {
+		c.Files = []file{
+			{"main.go", tmpl.MainApp},
+			{"handler/" + dir + ".go", tmpl.HandlerNoProto},
+			{"index.html", tmpl.AppHTML},
+			{"README.md", tmpl.ReadmeApp},
+			{"Makefile", tmpl.MakefileNoProto},
+			{".gitignore", tmpl.GitIgnore},
+		}
+	} else if useProto {
 		mainTmpl, handlerTmpl, protoTmpl := selectTemplates(templateName, noMCP)
 		c.Files = []file{
 			{"main.go", mainTmpl},
@@ -315,8 +373,10 @@ func Run(ctx *cli.Context) error {
 	printTree(dir)
 
 	fmt.Println()
-	fmt.Printf("  \033[32m✓\033[0m Service \033[36m%s\033[0m created\n\n", dir)
-	if withAgent {
+	fmt.Printf("  \033[32m✓\033[0m %s \033[36m%s\033[0m created\n\n", kind, dir)
+	if kind == "app" {
+		fmt.Printf("  Next steps:\n    cd %s\n    micro run\n\n  Open http://127.0.0.1:8080\n\n", dir)
+	} else if withAgent {
 		fmt.Printf("  Next steps:\n    cd %s\n    export OPENAI_API_KEY=...  # or another supported provider key\n    micro run\n\n  In another terminal:\n    micro chat %s\n\n", dir, dir)
 	} else {
 		printNextSteps(os.Stdout, dir, noMCP)
@@ -327,16 +387,10 @@ func Run(ctx *cli.Context) error {
 func printNextSteps(w io.Writer, dir string, noMCP bool) {
 	fmt.Fprintln(w, "  Next steps:")
 	fmt.Fprintf(w, "    cd %s\n", dir)
-	fmt.Fprintln(w, "    micro agent preflight")
-	fmt.Fprintln(w, "    go run .")
-	fmt.Fprintln(w, "    micro chat")
-	fmt.Fprintln(w, "    micro inspect agent <name>")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  First-agent path:")
-	fmt.Fprintln(w, "    micro agent demo")
-	fmt.Fprintln(w, "    micro docs")
-	fmt.Fprintln(w, "    https://go-micro.dev/docs/guides/your-first-agent.html")
-	fmt.Fprintln(w, "    https://go-micro.dev/docs/guides/zero-to-hero.html")
+	fmt.Fprintln(w, "    micro run")
+	fmt.Fprintln(w, "\n  In another terminal:")
+	method := strings.ReplaceAll(strings.Title(dir), "-", "") + ".Call"
+	fmt.Fprintf(w, "    micro call %s %s '{\"name\":\"Alice\"}'\n", strings.ToLower(dir), method)
 	if !noMCP {
 		fmt.Fprintln(w)
 		fmt.Fprintf(w, "    MCP tools   \033[36mhttp://localhost:3001/mcp/tools\033[0m\n")
