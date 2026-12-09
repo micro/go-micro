@@ -9,7 +9,7 @@
 //	// Add MCP gateway
 //	go mcp.Serve(mcp.Options{
 //		Registry: service.Options().Registry,
-//		Address:  ":3000",
+//		Address:  "127.0.0.1:3000",
 //	})
 //
 //	service.Run()
@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -34,6 +35,7 @@ import (
 	"go-micro.dev/v6/gateway/schema"
 	"go-micro.dev/v6/metadata"
 	"go-micro.dev/v6/registry"
+	"go-micro.dev/v6/selector"
 	"go-micro.dev/v6/store"
 	"go-micro.dev/v6/wrapper/x402"
 
@@ -100,8 +102,15 @@ type Options struct {
 	Address string
 
 	// Tools limits the exposed catalog to these exact tool names.
-	// Empty exposes all discovered and framework tools.
+	// Empty exposes all discovered service tools.
 	Tools []string
+
+	// FrameworkTools explicitly exposes local registry, store and broker tools.
+	FrameworkTools bool
+
+	// AllowUnauthenticated permits an exposed HTTP listener without authentication.
+	// Prefer Auth or AuthFunc; loopback listeners do not require this opt-out.
+	AllowUnauthenticated bool
 
 	// Client for making RPC calls (defaults to client.DefaultClient)
 	Client client.Client
@@ -176,11 +185,14 @@ type Options struct {
 
 // Server represents a running MCP gateway
 type Server struct {
-	opts     Options
-	tools    map[string]*Tool
-	toolsMu  sync.RWMutex
-	server   *http.Server
-	watching bool
+	lifecycle sync.Mutex
+	stopped   bool
+	cancel    context.CancelFunc
+	opts      Options
+	tools     map[string]*Tool
+	toolsMu   sync.RWMutex
+	server    *http.Server
+	watching  bool
 
 	// sessions holds streamable-HTTP MCP client sessions (see streamable.go).
 	sessions   map[string]*httpSession
@@ -260,9 +272,12 @@ func (s *Server) paymentFor(toolName string) *PaymentInfo {
 // gracefully. This lets callers (e.g. the micro CLI) orchestrate the MCP
 // gateway independently of any other gateway.
 func NewServer(opts Options) (*Server, error) {
+	if opts.Address != "" && !loopbackAddress(opts.Address) && opts.Auth == nil && opts.AuthFunc == nil && !opts.AllowUnauthenticated {
+		return nil, fmt.Errorf("MCP on %s requires Auth or AuthFunc; use a loopback address for local development", opts.Address)
+	}
 	// Set defaults
 	if opts.Client == nil {
-		opts.Client = client.DefaultClient
+		opts.Client = client.NewClient(client.Selector(selector.NewSelector(selector.Registry(opts.Registry))), client.Registry(opts.Registry))
 	}
 	if opts.Context == nil {
 		opts.Context = context.Background()
@@ -274,7 +289,10 @@ func NewServer(opts Options) (*Server, error) {
 		return nil, fmt.Errorf("registry is required")
 	}
 
+	ctx, cancel := context.WithCancel(opts.Context)
+	opts.Context = ctx
 	server := &Server{
+		cancel:   cancel,
 		opts:     opts,
 		tools:    make(map[string]*Tool),
 		limiters: make(map[string]*rateLimiter),
@@ -283,6 +301,7 @@ func NewServer(opts Options) (*Server, error) {
 
 	// Discover services and build tool list
 	if err := server.discoverServices(); err != nil {
+		cancel()
 		return nil, fmt.Errorf("failed to discover services: %w", err)
 	}
 
@@ -294,12 +313,13 @@ func NewServer(opts Options) (*Server, error) {
 
 // Serve starts an MCP gateway with the given options.
 // For stdio transport, leave Address empty.
-// For SSE transport, set Address (e.g., ":3000").
+// For HTTP transport, set Address (e.g., "127.0.0.1:3000").
 func Serve(opts Options) error {
 	server, err := NewServer(opts)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = server.Stop() }()
 	return server.Serve()
 }
 
@@ -358,13 +378,6 @@ func (s *Server) discoverServices() error {
 			tool.Scopes = ep.Scopes
 		}
 
-		// Gateway-level Scopes override service-level scopes
-		if s.opts.Scopes != nil {
-			if scopes, ok := s.opts.Scopes[tool.Name]; ok {
-				tool.Scopes = scopes
-			}
-		}
-
 		// Add example from metadata if available
 		if ep.Example != "" {
 			inputSchema["examples"] = []string{ep.Example}
@@ -372,6 +385,30 @@ func (s *Server) discoverServices() error {
 
 		s.tools[tool.Name] = tool
 
+	}
+
+	if err := s.discoverReflectedGRPC(); err != nil {
+		return err
+	}
+
+	// Register framework primitives as tools.
+	// When Auth is configured, they require micro:admin scope.
+	if s.opts.FrameworkTools {
+		s.registerFrameworkTools()
+	}
+
+	if len(s.opts.Tools) > 0 {
+		for name := range s.tools {
+			if !slices.Contains(s.opts.Tools, name) {
+				delete(s.tools, name)
+			}
+		}
+	}
+
+	for _, tool := range s.tools {
+		if scopes, ok := s.opts.Scopes[tool.Name]; ok {
+			tool.Scopes = scopes
+		}
 		// Create rate limiter for this tool if rate limiting is configured
 		if s.opts.RateLimit != nil && s.opts.RateLimit.RequestsPerSecond > 0 {
 			s.limitersMu.Lock()
@@ -400,27 +437,11 @@ func (s *Server) discoverServices() error {
 		}
 	}
 
-	if err := s.discoverReflectedGRPC(); err != nil {
-		return err
-	}
-
-	// Register framework primitives as tools.
-	// When Auth is configured, they require micro:admin scope.
-	s.registerFrameworkTools()
-
-	if len(s.opts.Tools) > 0 {
-		for name := range s.tools {
-			if !slices.Contains(s.opts.Tools, name) {
-				delete(s.tools, name)
-			}
-		}
-	}
-
-	s.opts.Logger.Printf("[mcp] Discovered %d tools from %d services (incl. framework)", len(s.tools), len(s.resolver.Services()))
+	s.opts.Logger.Printf("[mcp] Discovered %d tools from %d services", len(s.tools), len(s.resolver.Services()))
 	return nil
 }
 
-// registerFrameworkTools adds registry, broker, store, and config as MCP tools.
+// registerFrameworkTools adds registry, broker, and store as MCP tools.
 func (s *Server) registerFrameworkTools() {
 	addFramework := func(tool *Tool) {
 		// When auth is configured, require micro:admin scope
@@ -428,20 +449,7 @@ func (s *Server) registerFrameworkTools() {
 			tool.Scopes = []string{"micro:admin"}
 		}
 		s.tools[tool.Name] = tool
-		if s.opts.RateLimit != nil && s.opts.RateLimit.RequestsPerSecond > 0 {
-			s.limitersMu.Lock()
-			if _, exists := s.limiters[tool.Name]; !exists {
-				s.limiters[tool.Name] = newRateLimiter(s.opts.RateLimit.RequestsPerSecond, s.opts.RateLimit.Burst)
-			}
-			s.limitersMu.Unlock()
-		}
-		if s.opts.CircuitBreaker != nil {
-			s.breakersMu.Lock()
-			if _, exists := s.breakers[tool.Name]; !exists {
-				s.breakers[tool.Name] = newCircuitBreaker(*s.opts.CircuitBreaker)
-			}
-			s.breakersMu.Unlock()
-		}
+
 	}
 
 	addFramework(&Tool{
@@ -584,7 +592,15 @@ func (s *Server) watchServices() {
 		s.resolver = schema.New(s.opts.Registry)
 	}
 	s.resolver.Start(s.opts.Context)
-	for range s.resolver.Changes() {
+	for {
+		select {
+		case <-s.opts.Context.Done():
+			return
+		case _, ok := <-s.resolver.Changes():
+			if !ok {
+				return
+			}
+		}
 		// Rediscover services on any change
 		if err := s.discoverServices(); err != nil {
 			s.opts.Logger.Printf("[mcp] Failed to rediscover services: %v", err)
@@ -627,31 +643,58 @@ func (s *Server) handler() *http.ServeMux {
 
 // serveHTTP starts an HTTP server with SSE and WebSocket transports
 func (s *Server) serveHTTP() error {
+	listener, err := net.Listen("tcp", s.opts.Address)
+	if err != nil {
+		return err
+	}
+	return s.serveListener(listener)
+}
+
+// serveListener serves a listener already bound by a service startup hook.
+func (s *Server) serveListener(listener net.Listener) error {
+	s.lifecycle.Lock()
+	if s.stopped {
+		s.lifecycle.Unlock()
+		_ = listener.Close()
+		return nil
+	}
 	ctx := s.opts.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	httpServer := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	s.server = httpServer
+	s.lifecycle.Unlock()
+	defer func() { _ = s.Stop() }()
 	go s.sweepSessions(ctx)
-
-	s.server = &http.Server{
-		Addr:    s.opts.Address,
-		Handler: s.handler(),
-	}
-
-	// Stop the server when the context is canceled (e.g. Ctrl-C).
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = s.server.Shutdown(shutdownCtx)
+		select {
+		case <-ctx.Done():
+			_ = s.Stop()
+		case <-done:
+		}
 	}()
-
-	s.opts.Logger.Printf("[mcp] MCP gateway listening on %s (HTTP + WebSocket)", s.opts.Address)
-	err := s.server.ListenAndServe()
-	if err == http.ErrServerClosed && ctx.Err() != nil {
+	s.opts.Logger.Printf("[mcp] MCP client URL: http://%s/mcp", listener.Addr())
+	err := httpServer.Serve(listener)
+	if err == http.ErrServerClosed {
 		return nil
 	}
 	return err
+}
+
+// loopbackAddress treats unrecognized hostnames as exposed.
+func loopbackAddress(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // serveStdio starts stdio-based MCP server (for Claude Code, etc.)
@@ -681,16 +724,35 @@ func (s *Server) toolCatalog() []*Tool {
 	return tools
 }
 
+// authenticate protects transport setup and catalogs as well as tool execution.
+func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) bool {
+	if s.opts.AuthFunc != nil {
+		if err := s.opts.AuthFunc(r); err != nil {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return false
+		}
+	}
+	if s.opts.Auth != nil {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if token == "" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return false
+		}
+		if _, err := s.opts.Auth.Inspect(token); err != nil {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return false
+		}
+	}
+	return true
+}
+
 // handleListTools returns the list of available tools
 func (s *Server) handleListTools(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOrigin(w, r) {
 		return
 	}
-	if s.opts.AuthFunc != nil {
-		if err := s.opts.AuthFunc(r); err != nil {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
+	if !s.authenticate(w, r) {
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -956,10 +1018,21 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // Stop gracefully shuts down the MCP gateway
 func (s *Server) Stop() error {
-	if s.server != nil {
+	s.lifecycle.Lock()
+	s.stopped = true
+	if s.cancel != nil {
+		s.cancel()
+	}
+	httpServer := s.server
+	s.lifecycle.Unlock()
+	if httpServer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return s.server.Shutdown(ctx)
+		if err := httpServer.Shutdown(ctx); err != nil {
+			_ = httpServer.Close()
+			return err
+		}
+		return nil
 	}
 	return nil
 }
@@ -1058,7 +1131,7 @@ func Example() {
 		go func() {
 			if err := Serve(Options{
 				Registry: registry.DefaultRegistry,
-				Address:  ":3000",
+				Address:  "127.0.0.1:3000",
 			}); err != nil {
 				log.Fatal(err)
 			}

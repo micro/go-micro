@@ -1,8 +1,8 @@
 // Package api provides HTTP API gateway functionality for go-micro services.
 //
-// The API gateway translates HTTP requests into RPC calls and serves a web dashboard
-// for browsing and calling services. It can be used in development (micro run) or
-// production (micro server) with optional authentication.
+// The package manages an HTTP listener. The micro gateway CLI supplies
+// service discovery, HTTP-to-RPC routes, a dashboard and authentication
+// through HandlerRegistrar. MCP has a separate server and lifecycle.
 package api
 
 import (

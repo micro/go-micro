@@ -255,7 +255,7 @@ func (h *Contacts) Search(ctx context.Context, req *SearchRequest, rsp *SearchRe
 func main() {
 	service := micro.NewService("contacts",
 		micro.Address(":9010"),
-		mcp.WithMCP(":3001"),
+		mcp.WithMCP("127.0.0.1:3001"),
 	)
 	service.Init()
 

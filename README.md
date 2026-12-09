@@ -36,7 +36,7 @@ Agent conversations require a configured model provider; service calls do not.
 See [getting started](https://go-micro.dev/docs/quickstart.html) to install the CLI.
 
 - [Build and run a service](https://go-micro.dev/docs/quickstart.html) — Go code and RPC; no model needed.
-- [Expose services to agents](https://go-micro.dev/docs/guides/services-with-claude-code.html) — connect your existing agent through MCP.
+- [Expose services to agents](https://go-micro.dev/docs/guides/cli-gateway.html) — connect your existing agent through MCP, including reflected gRPC services.
 - [Build a service with an agent](https://go-micro.dev/docs/agents.html) — scaffold, run, and chat with your service.
 - [Chat with services](https://go-micro.dev/docs/guides/chat-with-services.html) — use Go Micro’s agent from the terminal.
 

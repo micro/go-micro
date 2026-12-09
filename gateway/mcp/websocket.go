@@ -43,11 +43,8 @@ func (t *WebSocketTransport) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !t.server.checkOrigin(w, r) {
 		return
 	}
-	if t.server.opts.AuthFunc != nil {
-		if err := t.server.opts.AuthFunc(r); err != nil {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
+	if !t.server.authenticate(w, r) {
+		return
 	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)

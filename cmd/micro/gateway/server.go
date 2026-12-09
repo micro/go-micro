@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -46,6 +48,9 @@ import (
 	"go-micro.dev/v6/store"
 	"go-micro.dev/v6/wrapper/x402"
 	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 // HTML is the embedded filesystem for templates and static files, set by main.go
@@ -1570,6 +1575,9 @@ func Run(c *cli.Context) error {
 	}
 
 	mcpAddr := c.String("mcp-address")
+	if mcpAddr == "" && (len(c.StringSlice("mcp-grpc")) > 0 || c.Bool("mcp-grpc-insecure") || c.Bool("mcp-framework-tools")) {
+		return fmt.Errorf("MCP options require --mcp-address")
+	}
 
 	// Auth follows the socket: on when the bind address is exposed, off on
 	// loopback, overridable with --auth/--no-auth. When on, a machine token is
@@ -1651,12 +1659,31 @@ func Run(c *cli.Context) error {
 func buildMCPOptions(c *cli.Context, addr string) (mcp.Options, error) {
 	logger := log.New(os.Stdout, "[mcp-gateway] ", log.LstdFlags)
 	opts := mcp.Options{
-		AllowedOrigins: c.StringSlice("mcp-allowed-origins"),
-		Tools:          c.StringSlice("mcp-tool"),
-		Registry:       registry.DefaultRegistry,
-		Address:        addr,
-		Context:        c.Context,
-		Logger:         logger,
+		AllowedOrigins:       c.StringSlice("mcp-allowed-origins"),
+		Tools:                c.StringSlice("mcp-tool"),
+		FrameworkTools:       c.Bool("mcp-framework-tools"),
+		AllowUnauthenticated: !requiresAuth(c, addr),
+		Registry:             registry.DefaultRegistry,
+		Address:              addr,
+		Context:              c.Context,
+		Logger:               logger,
+	}
+
+	for _, value := range c.StringSlice("mcp-grpc") {
+		name, address, ok := strings.Cut(value, "=")
+		if !ok || strings.TrimSpace(name) == "" {
+			return opts, fmt.Errorf("--mcp-grpc must be name=host:port")
+		}
+		if _, _, err := net.SplitHostPort(address); err != nil {
+			return opts, fmt.Errorf("--mcp-grpc %q: %w", value, err)
+		}
+		creds := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
+		if c.Bool("mcp-grpc-insecure") {
+			creds = insecure.NewCredentials()
+		}
+		opts.ReflectedGRPCTargets = append(opts.ReflectedGRPCTargets, mcp.ReflectedGRPCTarget{
+			Name: name, Address: address, DialOptions: []grpc.DialOption{grpc.WithTransportCredentials(creds)},
+		})
 	}
 
 	// x402 payments: a config file (per-tool amounts) or the flags.
@@ -1799,7 +1826,10 @@ func parseStartTime(s string) (time.Time, error) {
 // gatewayFlags are shared by `micro gateway` and its deprecated `server` alias.
 func gatewayFlags() []cli.Flag {
 	flags := []cli.Flag{
-		&cli.StringSliceFlag{Name: "mcp-tool", Usage: "Expose only this MCP tool (repeatable; default: all tools)"},
+		&cli.StringSliceFlag{Name: "mcp-tool", Usage: "Expose only this MCP tool (repeatable; default: all service tools)"},
+		&cli.BoolFlag{Name: "mcp-framework-tools", Usage: "Also expose local registry, store and broker tools (admin use)"},
+		&cli.StringSliceFlag{Name: "mcp-grpc", Usage: "Expose an existing reflected gRPC server: name=host:port (repeatable; TLS by default)"},
+		&cli.BoolFlag{Name: "mcp-grpc-insecure", Usage: "Use plaintext for --mcp-grpc targets (local development only)"},
 		&cli.StringFlag{
 			Name:    "address",
 			Usage:   "HTTP address for the dashboard/API",

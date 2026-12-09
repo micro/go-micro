@@ -96,7 +96,7 @@ service.Server().Handle(handler)
 ### 3. Start MCP Gateway
 
 ```go
-go mcp.ListenAndServe(":3000", mcp.Options{
+go mcp.ListenAndServe("127.0.0.1:3000", mcp.Options{
     Registry: service.Options().Registry,
 })
 ```

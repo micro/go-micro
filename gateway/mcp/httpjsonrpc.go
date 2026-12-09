@@ -10,8 +10,15 @@ import (
 type HandlerOption func(*handlerOptions)
 
 type handlerOptions struct {
+	authFunc                                   func(*http.Request) error
 	allowedOrigins                             []string
 	serverName, serverVersion, protocolVersion string
+}
+
+// WithAuthFunc authenticates every request to an embedded MCP handler.
+// The resolver remains responsible for tool-level authorization and identity propagation.
+func WithAuthFunc(fn func(*http.Request) error) HandlerOption {
+	return func(o *handlerOptions) { o.authFunc = fn }
 }
 
 // WithAllowedOrigins permits exact additional browser origins for NewHandler.
@@ -40,6 +47,12 @@ func NewHandler(r Resolver, opts ...HandlerOption) http.Handler {
 		fn(&o)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if o.authFunc != nil {
+			if err := o.authFunc(req); err != nil {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
 		if !checkBrowserOrigin(w, req, o.allowedOrigins) {
 			return
 		}

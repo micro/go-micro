@@ -56,7 +56,7 @@ The MCP gateway walks the registry and exposes every endpoint as a tool via the 
 
 ```go
 // One line to expose all services as AI tools
-service := micro.NewService("myservice", mcp.WithMCP(":3001"))
+service := micro.NewService("myservice", mcp.WithMCP("127.0.0.1:3001"))
 ```
 
 Or run it standalone:
