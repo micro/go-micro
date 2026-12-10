@@ -39,5 +39,5 @@ func WrapHandler(w ...server.HandlerWrapper) Option {
 	return func(o *Options) { o.Wrappers = append(o.Wrappers, w...) }
 }
 
-// Web supplies ordinary HTTP routing and assets; only its routes are public.
+// Web replaces the default ui assets and service/agent routes.
 func Web(h http.Handler) Option { return func(o *Options) { o.Web = h } }

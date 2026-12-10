@@ -9,9 +9,8 @@ An app runs services, agents and a web interface together. Services own your
 application's capabilities; agents use those services as tools; the web interface
 lets people interact with them.
 
-The `app` package manages startup, shared discovery and shutdown. HTTP routes
-remain explicit: including a service or agent does not automatically expose it
-to the browser.
+The `app` package manages startup, shared discovery and shutdown. By default it serves `ui` and provides HTTP routes
+for the services and agents you include.
 
 ## Start with an app
 
@@ -31,39 +30,37 @@ Open **http://127.0.0.1:8080**. The service works without a model; configure a
 
 ## Compose your application
 
-Using an existing `tasks` service and `organizer` agent:
+Using an existing `tasks` service and `helper` agent:
 
 ```go
 application := app.New(
-    app.Name("tasks"),
     app.Services(tasks),
-    app.Agents(organizer),
+    app.Agents(helper),
 )
-
-mux := http.NewServeMux()
-mux.Handle("/", http.FileServer(http.Dir("ui")))
-mux.Handle("GET /api/tasks",
-    web.Call[ListRequest, ListResponse](
-        tasks.Client(), "tasks", "Tasks.List",
-    ),
-)
-mux.Handle("POST /api/chat",
-    web.Chat(agent.NewClient("organizer", tasks.Client())),
-)
-application.Init(app.Web(mux))
 
 if err := application.Run(); err != nil {
     log.Fatal(err)
 }
 ```
 
-Import `app`, `web` and `agent` from `go-micro.dev/v6`, alongside `net/http` and
-`log`. `ListRequest`, `ListResponse` and the task operations belong to your
-service. The `ui` directory contains your frontend assets.
+Put your frontend in `ui/index.html`. The default web address is
+`http://127.0.0.1:8080`.
 
-The app starts its services and agent before accepting HTTP requests. By default,
-it uses an in-memory registry and broker, and serves HTTP on loopback. The browser
-can call the routes you provide; the agent can use the services you assign to it.
+| Route | Purpose |
+| --- | --- |
+| `/` | Static files from `ui` |
+| `POST /api/services/tasks/Tasks.List` | Call the tasks service with a JSON body |
+| `POST /api/agents/helper` | Chat using `{"message":"..."}`; JSON or SSE response |
+
+Routes are created for the included services and agents only. An agent with no
+service selection gets the app's services as tools. Use `micro.AgentServices(...)`
+to restrict it; an explicit empty selection grants no service tools. A standalone
+agent instead discovers all services in its registry by default.
+
+The app starts its components before accepting HTTP requests, with an in-memory
+registry and broker. Set `app.Web(handler)` to replace the default web routes and
+assets, or `app.Address(...)` to change the listen address. Custom routes can use
+`web.Call` and `web.Chat`.
 
 See the [complete tasks app](https://github.com/micro/go-micro/tree/master/examples/app)
 for the service, agent, UI, authentication and user sessions. Add authentication

@@ -49,6 +49,7 @@ type application struct {
 }
 
 // New creates an app with in-memory discovery and a loopback web address.
+// By default it serves ui assets and HTTP routes for its services and agents.
 func New(opts ...Option) App {
 	a := &application{done: make(chan struct{}), opts: Options{Name: "app", Address: "127.0.0.1:8080", Context: context.Background(), Registry: registry.NewMemoryRegistry(), Broker: broker.NewMemoryBroker()}}
 	a.Init(opts...)
@@ -126,7 +127,11 @@ func (a *application) Start() (err error) {
 			return fmt.Errorf("unknown provider %q", g.Options().Provider)
 		}
 		if g.Options().Services == nil {
-			return fmt.Errorf("agent %q must explicitly select its services", g.Name())
+			services := make([]string, 0, len(a.opts.Services))
+			for _, s := range a.opts.Services {
+				services = append(services, s.Name())
+			}
+			g.Init(agent.Services(services...))
 		}
 	}
 	if err = a.opts.Broker.Connect(); err != nil {
@@ -153,18 +158,20 @@ func (a *application) Start() (err error) {
 		}
 		a.services = append(a.services, s)
 	}
-	if a.opts.Web != nil {
-		a.http = &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-		a.web = web.NewService(web.Name(a.opts.Name+"-web"), web.Address(a.opts.Address), web.Registry(a.opts.Registry), web.Server(a.http), web.Handler(http.NewCrossOriginProtection().Handler(a.opts.Web)))
-		if err = a.web.Start(); err != nil {
-			_ = a.http.Close()
-			a.web = nil
-			return err
-		}
-		a.mu.Lock()
-		a.opts.Address = a.web.Options().Address
-		a.mu.Unlock()
+	handler := a.opts.Web
+	if handler == nil {
+		handler = a.handler()
 	}
+	a.http = &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	a.web = web.NewService(web.Name(a.opts.Name+"-web"), web.Address(a.opts.Address), web.Registry(a.opts.Registry), web.Server(a.http), web.Handler(http.NewCrossOriginProtection().Handler(handler)))
+	if err = a.web.Start(); err != nil {
+		_ = a.http.Close()
+		a.web = nil
+		return err
+	}
+	a.mu.Lock()
+	a.opts.Address = a.web.Options().Address
+	a.mu.Unlock()
 	return nil
 }
 func (a *application) Run() error {
