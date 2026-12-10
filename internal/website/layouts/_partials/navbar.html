@@ -7,7 +7,7 @@
 <nav class="d-print-none td-navbar js-navbar-scroll
       {{- if $cover }} td-navbar-cover td-navbar-transparent {{- end }}"
       {{- if eq (.Param "ui.navbar_theme") "dark" }} data-bs-theme="dark" {{- end }}>
-<div class="td-navbar-container container flex-column flex-md-row">
+<div class="td-navbar-container container">
   <a class="navbar-brand" href="{{ "/" | relLangURL }}">
     {{- /**/ -}}
     <span class="navbar-brand__logo navbar-logo">
@@ -23,7 +23,12 @@
     </span>
     {{- /**/ -}}
   </a>
-  <div class="td-navbar__main td-navbar-nav-scroll td-navbar-nav-scroll--indicator" id="main_navbar">
+  <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
+          data-bs-target="#main_navbar" aria-controls="main_navbar"
+          aria-expanded="false" aria-label="Toggle navigation">
+    <span class="navbar-toggler-icon" aria-hidden="true"></span>
+  </button>
+  <div class="collapse td-navbar__main td-navbar-nav-scroll td-navbar-nav-scroll--indicator" id="main_navbar">
     <div class="scroll-indicator scroll-left"></div>
     <ul class="navbar-nav">
       {{ $p := . -}}
