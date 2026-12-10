@@ -27,12 +27,8 @@ params:
 <h2 class="micro-example-label">Apps</h2>
 {{< highlight go >}}
 application := app.New(
-	app.Name("tasks"),
 	app.Services(tasks),
-	app.Agents(organizer),
-	app.Web(
-		http.FileServer(http.Dir("ui")),
-	),
+	app.Agents(helper),
 )
 
 err := application.Run()
@@ -40,26 +36,20 @@ if err != nil {
 	log.Fatal(err)
 }
 {{< /highlight >}}
-<p>Run the tasks service, organizer agent and your web UI together. See the other tabs for the service and agent.</p>
+<p>Run your service and agent together. Serve your frontend from ui, with service and chat routes included.</p>
 <a href="/docs/apps.html">Build an app →</a>
 </div>
 <div id="example-agents" class="micro-example-panel">
 <h2 class="micro-example-label">Agents</h2>
 {{< highlight go >}}
-organizer := micro.NewAgent(
-	"organizer",
-	micro.AgentServices("tasks"),
-	micro.AgentPrompt(
-		"Help people manage tasks.",
-	),
-)
+helper := micro.NewAgent("helper")
 
-err := organizer.Run()
+err := helper.Run()
 if err != nil {
 	log.Fatal(err)
 }
 {{< /highlight >}}
-<p>Give an agent access to your tasks service. Run it independently or include it in an app.</p>
+<p>Agents discover services as tools by default. Add instructions or restrict services when you need to.</p>
 <a href="/docs/agents.html#standalone-agent">Build an agent →</a>
 </div>
 <div id="example-services" class="micro-example-panel">

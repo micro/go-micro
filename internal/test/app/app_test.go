@@ -3,8 +3,10 @@ package app_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -50,10 +52,124 @@ func TestRollback(t *testing.T) {
 	}
 }
 
-func TestAgentRequiresExplicitServices(t *testing.T) {
-	a := New(Agents(agent.New(agent.Name("unrestricted"))))
-	if err := a.Start(); err == nil {
-		t.Fatal("unscoped agent accepted")
+func TestDefaults(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("ui", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("ui/index.html", []byte("Tasks app"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	svc := service.New(service.Name("identity"), service.Address("127.0.0.1:0"))
+	if err := svc.Handle(&Identity{}); err != nil {
+		t.Fatal(err)
+	}
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || !strings.Contains(string(body), "identity_Identity_Read") {
+			t.Errorf("service tool missing from model request: %v", err)
+			http.Error(w, "missing service tool", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"Hello from organizer"},"finish_reason":"stop"}]}`))
+	}))
+	t.Cleanup(model.Close)
+	g := agent.New(agent.Name("organizer"), agent.APIKey("test"), agent.BaseURL(model.URL+"/v1"), agent.Model("test"), agent.Provider("openai"))
+	restricted := agent.New(agent.Name("restricted"), agent.Services())
+	a := New(Services(svc), Agents(g, restricted), Address("127.0.0.1:0"))
+	if err := a.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := a.Stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	if got := g.Options().Services; len(got) != 1 || got[0] != "identity" {
+		t.Fatalf("default tools: %v", got)
+	}
+	if got := restricted.Options().Services; got == nil || len(got) != 0 {
+		t.Fatalf("explicit tools changed: %v", got)
+	}
+	for _, tc := range []struct {
+		path, body string
+		status     int
+	}{
+		{"/", "", 200},
+		{"/api/services/identity/Identity.Read", "{}", 200},
+		{"/api/services/identity/Identity.Read", "invalid", 400},
+		{"/api/services/external/Identity.Read", "{}", 404},
+		{"/api/agents/external", "{}", 404},
+		{"/api/agents/organizer", "{}", 400},
+		{"/api/agents/organizer", `{"message":"hello"}`, 200},
+	} {
+		method := http.MethodPost
+		if tc.path == "/" {
+			method = http.MethodGet
+		}
+		req, err := http.NewRequest(method, "http://"+a.Options().Address+tc.path, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rsp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(rsp.Body)
+		rsp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rsp.StatusCode != tc.status {
+			t.Fatalf("%s: %d %s", tc.path, rsp.StatusCode, body)
+		}
+		if tc.status == 200 && tc.path == "/api/agents/organizer" && !strings.Contains(string(body), "Hello from organizer") {
+			t.Fatalf("agent response: %s", body)
+		}
+		if tc.path == "/" && string(body) != "Tasks app" {
+			t.Fatalf("static assets: %s", body)
+		}
+		if tc.status == 200 && strings.HasPrefix(tc.path, "/api/services/") && !strings.Contains(string(body), `"user"`) {
+			t.Fatalf("service response: %s", body)
+		}
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://"+a.Options().Address+"/api/services/identity/Identity.Read", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	rsp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsp.Body.Close()
+	if rsp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site write: %d", rsp.StatusCode)
+	}
+}
+
+func TestCustomWebReplacesDefaults(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /custom", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("custom")) })
+	a := New(Web(mux), Address("127.0.0.1:0"))
+	if err := a.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := a.Stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	for path, status := range map[string]int{"/custom": 200, "/": 404, "/api/agents/organizer": 404} {
+		rsp, err := http.Get("http://" + a.Options().Address + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rsp.Body.Close()
+		if rsp.StatusCode != status {
+			t.Fatalf("%s: %d", path, rsp.StatusCode)
+		}
 	}
 }
 
@@ -250,8 +366,8 @@ func TestAppsKeepIndependentDiscovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a := New(Services(first))
-	b := New(Services(second))
+	a := New(Services(first), Address("127.0.0.1:0"))
+	b := New(Services(second), Address("127.0.0.1:0"))
 	if err := a.Start(); err != nil {
 		t.Fatal(err)
 	}
