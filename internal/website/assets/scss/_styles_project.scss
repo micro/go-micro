@@ -57,3 +57,39 @@ h2.feedback--title {
 
 @import "landing";
 @import "docs";
+
+// Keep the desktop links inline; collapse them into a menu on phones.
+.td-navbar {
+  @include media-breakpoint-up(md) {
+    .td-navbar__main.collapse { display: flex; }
+  }
+
+  @include media-breakpoint-down(md) {
+    min-height: 4rem;
+
+    .td-navbar-container { flex-wrap: wrap; }
+    .navbar-toggler {
+      display: block;
+      min-width: 44px;
+      min-height: 44px;
+      &:focus:not(:focus-visible) { box-shadow: none; }
+    }
+    .td-navbar__main {
+      flex-basis: 100%;
+      min-height: 0;
+      max-height: 70vh;
+      overflow-y: auto;
+    }
+    .td-navbar__main.collapse:not(.show) { display: none; }
+    .navbar-nav {
+      flex-direction: column;
+      width: 100%;
+      padding: .5rem 0;
+      overflow-x: visible;
+      white-space: normal;
+    }
+    .nav-link { padding: .75rem .5rem; }
+    .navbar-nav .dropdown-menu { position: static; }
+    .scroll-indicator { display: none; }
+  }
+}
