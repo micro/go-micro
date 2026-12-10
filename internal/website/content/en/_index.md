@@ -51,8 +51,8 @@ if err := agent.Run(); err != nil {
 </li>
 <li>
 <h2>Connect other agents</h2>
-<p>Expose your services through MCP for use by existing agents and tools.</p>
-<a href="/docs/guides/services-with-claude-code.html">MCP →</a>
+<p>Connect existing agents to your services through MCP. The gateway also supports external gRPC services with reflection.</p>
+<a href="/docs/guides/cli-gateway.html">MCP →</a>
 </li>
 </ul>
 <div class="micro-follow">

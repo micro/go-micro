@@ -689,7 +689,7 @@ func (s *Mail) Read(ctx context.Context, req *ReadMailRequest, rsp *ReadMailResp
 func main() {
 	service := micro.NewService("platform",
 		micro.Address(":9090"),
-		mcp.WithMCP(":3001"),
+		mcp.WithMCP("127.0.0.1:3001"),
 	)
 	service.Init()
 

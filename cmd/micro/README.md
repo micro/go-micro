@@ -563,7 +563,13 @@ Connect a Streamable HTTP MCP client to `http://127.0.0.1:3000/mcp`.
 `/mcp/tools` on the dashboard is a JSON listing, not an MCP connection URL.
 Repeat `--mcp-tool` to select additional tools. This limits MCP only; the HTTP
 API still routes discovered services. Omitting the flag exposes the full MCP
-catalog, including framework tools.
+service catalog. Framework registry/store/broker tools require `--mcp-framework-tools`.
+
+Use `--mcp-grpc name=host:port` to expose an existing gRPC server with reflection
+as MCP tools (unary methods only; TLS by default). `--mcp-grpc-insecure` selects
+plaintext for local development. These new flags require the current source
+version until the next release. See the [gateway guide](https://go-micro.dev/docs/guides/cli-gateway.html)
+for discovery, embedding and remote access.
 
 Each listener requires authentication by default when bound beyond loopback.
 Use `--auth` to require it locally, or `--no-auth` to explicitly disable it.

@@ -584,7 +584,7 @@ import (
 
 func main() {
 	service := micro.NewService("%s",
-		mcp.WithMCP(":0"),
+		mcp.WithMCP("127.0.0.1:0"),
 	)
 	service.Init()
 	pb.Register%sHandler(service.Server(), handler.New())

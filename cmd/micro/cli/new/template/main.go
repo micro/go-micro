@@ -14,7 +14,7 @@ import (
 func main() {
 	// Create service
 	service := micro.NewService("{{lower .Alias}}",
-		mcp.WithMCP(":3001"),
+		mcp.WithMCP("127.0.0.1:3001"),
 	)
 
 	// Initialize service
@@ -67,7 +67,7 @@ import (
 func main() {
 	// Create service
 	service := micro.NewService("{{lower .Alias}}",
-		mcp.WithMCP(":3001"),
+		mcp.WithMCP("127.0.0.1:3001"),
 	)
 
 	// Initialize service

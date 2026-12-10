@@ -40,14 +40,18 @@ curl -X POST http://localhost:3000/mcp/call \
   -d '{"tool": "tasks.TaskService.Create", "input": {"title": "New task"}}'
 ```
 
-### Using micro run / micro server
+### Using the CLI
 
-When using `micro run` or `micro server`, authentication is handled automatically:
+`micro gateway` enables authentication by default on non-loopback listeners.
+Use `--auth` to require it locally too. Supply `MICRO_AUTH_TOKEN` or use the
+startup-generated machine token. Machine tokens have administrative access;
+create scoped tokens through `/auth/tokens` for restricted callers.
+Use HTTPS for remote access. See the [gateway guide](cli-gateway.md).
 
-- **Development mode (`micro run`):** Auth is disabled by default for easy development
-- **Production mode (`micro server`):** JWT auth is enabled with user management at `/auth`
-
-Create tokens with specific scopes via the dashboard at `/auth/tokens`.
+The library requires `Auth` or `AuthFunc` for non-loopback listeners unless
+`AllowUnauthenticated` is explicit. `AuthFunc` alone authenticates requests;
+configure `Auth` for per-tool scope checks. Framework tools require the
+`FrameworkTools` option (CLI: `--mcp-framework-tools`).
 
 ## Per-Tool Scopes
 

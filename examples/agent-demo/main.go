@@ -349,7 +349,7 @@ func main() {
 	service := micro.NewService("demo",
 		micro.Address(":9090"),
 		// Start MCP gateway alongside the service
-		mcp.WithMCP(":3000"),
+		mcp.WithMCP("127.0.0.1:3000"),
 	)
 	service.Init()
 
