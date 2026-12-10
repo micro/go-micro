@@ -4,6 +4,7 @@ description: Connect Go Micro to other services and providers, or share your own
 type: docs
 menu:
   main:
+    pre: <i class="fa-solid fa-plug" aria-hidden="true"></i>
     weight: 25
 params:
   body_class: td-no-left-sidebar
