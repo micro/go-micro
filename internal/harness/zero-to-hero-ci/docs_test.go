@@ -627,7 +627,7 @@ func TestFirstAgentLifecycleCommandOrderIsDocumented(t *testing.T) {
 			name:    "scaffold next steps",
 			file:    filepath.Join(root, "cmd", "micro", "cli", "new", "new.go"),
 			heading: "func printNextSteps",
-			markers: []string{"go run .", "micro chat", "micro inspect agent", "micro agent demo", "micro docs"},
+			markers: []string{"micro run", "micro call", "MCP tools", "Claude Code"},
 		},
 	}
 

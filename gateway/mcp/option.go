@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"fmt"
 	"net"
 	"sync"
 
@@ -8,7 +9,8 @@ import (
 )
 
 // WithMCP serves this service's registry over MCP on a loopback address.
-// Startup reports bind/discovery errors; stopping the service stops MCP.
+// The address must be nonempty. Startup reports bind/discovery errors;
+// stopping the service stops MCP.
 // For an authenticated remote listener, use NewServer with Auth configured.
 func WithMCP(address string) service.Option {
 	return func(o *service.Options) {
@@ -16,6 +18,9 @@ func WithMCP(address string) service.Option {
 		var gateway *Server
 		var listener net.Listener
 		o.AfterStart = append(o.AfterStart, func() error {
+			if address == "" {
+				return fmt.Errorf("MCP listener address is required")
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			g, err := NewServer(Options{Address: address, Registry: o.Registry, Client: o.Client, Context: o.Context})

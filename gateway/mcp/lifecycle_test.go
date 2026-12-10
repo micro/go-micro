@@ -7,11 +7,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"go-micro.dev/v6/auth"
+	"go-micro.dev/v6/client"
 	"go-micro.dev/v6/registry"
+	"go-micro.dev/v6/selector"
 	"go-micro.dev/v6/service"
 )
 
@@ -133,5 +137,110 @@ func TestAuthProviderProtectsCatalogAndTransports(t *testing.T) {
 	handler.ServeHTTP(rsp, req)
 	if rsp.Code != http.StatusOK {
 		t.Fatalf("valid token: %d", rsp.Code)
+	}
+}
+
+func TestWithMCPRejectsEmptyAddress(t *testing.T) {
+	o := service.Options{Registry: registry.NewMemoryRegistry(), Context: context.Background()}
+	WithMCP("")(&o)
+	if err := o.AfterStart[0](); err == nil || !strings.Contains(err.Error(), "address is required") {
+		t.Fatalf("expected an address error, got %v", err)
+	}
+	if err := o.BeforeStop[0](); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Observe the selector's per-service watch separately from schema discovery.
+type selectorWatchRegistry struct {
+	registry.Registry
+	started chan *selectorWatcher
+}
+
+type selectorWatcher struct {
+	registry.Watcher
+	stopped chan struct{}
+	once    sync.Once
+}
+
+func (w *selectorWatcher) Stop() {
+	w.once.Do(func() {
+		w.Watcher.Stop()
+		close(w.stopped)
+	})
+}
+
+func (r *selectorWatchRegistry) Watch(opts ...registry.WatchOption) (registry.Watcher, error) {
+	var options registry.WatchOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+	watcher, err := r.Registry.Watch(opts...)
+	if err != nil || options.Service == "" {
+		return watcher, err
+	}
+	w := &selectorWatcher{Watcher: watcher, stopped: make(chan struct{})}
+	r.started <- w
+	return w, nil
+}
+
+func TestStopClosesOwnedSelectorWatch(t *testing.T) {
+	r := &selectorWatchRegistry{Registry: registry.NewMemoryRegistry(), started: make(chan *selectorWatcher, 1)}
+	if err := r.Register(&registry.Service{Name: "example", Nodes: []*registry.Node{{Id: "one", Address: "127.0.0.1:1234"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		s, err := NewServer(Options{Registry: r})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Stop() })
+		if _, err := s.opts.Client.Options().Selector.Select("example"); err != nil {
+			t.Fatal(err)
+		}
+		var watcher *selectorWatcher
+		select {
+		case watcher = <-r.started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("selector did not start a registry watch")
+		}
+		if err := s.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-watcher.stopped:
+		case <-time.After(5 * time.Second):
+			t.Fatal("gateway leaked its selector's registry watch")
+		}
+		if err := s.Stop(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type closeCountingSelector struct {
+	selector.Selector
+	closes atomic.Int32
+}
+
+func (s *closeCountingSelector) Close() error {
+	s.closes.Add(1)
+	return nil
+}
+
+func TestStopPreservesSuppliedClientSelector(t *testing.T) {
+	supplied := &closeCountingSelector{}
+	s, err := NewServer(Options{
+		Registry: registry.NewMemoryRegistry(),
+		Client:   client.NewClient(client.Selector(supplied)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if supplied.closes.Load() != 0 {
+		t.Fatal("gateway closed the caller's selector")
 	}
 }

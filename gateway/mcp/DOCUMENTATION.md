@@ -12,6 +12,9 @@ svc := micro.NewService("notes",
 ```
 
 Import `go-micro.dev/v6` and `go-micro.dev/v6/gateway/mcp`.
+The embedded listener requires a nonempty loopback address; an empty address
+is rejected at service startup. Use `NewServer` directly for stdio.
+
 Register your handlers and run the service normally. Startup reports bind or
 discovery failures; stopping the service stops MCP. The catalog includes service
 endpoints in the same registry. Framework registry/store/broker tools are excluded.

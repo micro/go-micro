@@ -185,14 +185,15 @@ type Options struct {
 
 // Server represents a running MCP gateway
 type Server struct {
-	lifecycle sync.Mutex
-	stopped   bool
-	cancel    context.CancelFunc
-	opts      Options
-	tools     map[string]*Tool
-	toolsMu   sync.RWMutex
-	server    *http.Server
-	watching  bool
+	lifecycle     sync.Mutex
+	stopped       bool
+	cancel        context.CancelFunc
+	ownedSelector selector.Selector
+	opts          Options
+	tools         map[string]*Tool
+	toolsMu       sync.RWMutex
+	server        *http.Server
+	watching      bool
 
 	// sessions holds streamable-HTTP MCP client sessions (see streamable.go).
 	sessions   map[string]*httpSession
@@ -275,9 +276,14 @@ func NewServer(opts Options) (*Server, error) {
 	if opts.Address != "" && !loopbackAddress(opts.Address) && opts.Auth == nil && opts.AuthFunc == nil && !opts.AllowUnauthenticated {
 		return nil, fmt.Errorf("MCP on %s requires Auth or AuthFunc; use a loopback address for local development", opts.Address)
 	}
-	// Set defaults
+	if opts.Registry == nil {
+		return nil, fmt.Errorf("registry is required")
+	}
+	// Only selectors created here belong to the gateway.
+	var ownedSelector selector.Selector
 	if opts.Client == nil {
-		opts.Client = client.NewClient(client.Selector(selector.NewSelector(selector.Registry(opts.Registry))), client.Registry(opts.Registry))
+		ownedSelector = selector.NewSelector(selector.Registry(opts.Registry))
+		opts.Client = client.NewClient(client.Selector(ownedSelector), client.Registry(opts.Registry))
 	}
 	if opts.Context == nil {
 		opts.Context = context.Background()
@@ -285,23 +291,21 @@ func NewServer(opts Options) (*Server, error) {
 	if opts.Logger == nil {
 		opts.Logger = log.Default()
 	}
-	if opts.Registry == nil {
-		return nil, fmt.Errorf("registry is required")
-	}
 
 	ctx, cancel := context.WithCancel(opts.Context)
 	opts.Context = ctx
 	server := &Server{
-		cancel:   cancel,
-		opts:     opts,
-		tools:    make(map[string]*Tool),
-		limiters: make(map[string]*rateLimiter),
-		breakers: make(map[string]*circuitBreaker),
+		cancel:        cancel,
+		ownedSelector: ownedSelector,
+		opts:          opts,
+		tools:         make(map[string]*Tool),
+		limiters:      make(map[string]*rateLimiter),
+		breakers:      make(map[string]*circuitBreaker),
 	}
 
 	// Discover services and build tool list
 	if err := server.discoverServices(); err != nil {
-		cancel()
+		_ = server.Stop()
 		return nil, fmt.Errorf("failed to discover services: %w", err)
 	}
 
@@ -1024,17 +1028,22 @@ func (s *Server) Stop() error {
 		s.cancel()
 	}
 	httpServer := s.server
+	ownedSelector := s.ownedSelector
+	s.ownedSelector = nil
 	s.lifecycle.Unlock()
+	var stopErr error
 	if httpServer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := httpServer.Shutdown(ctx); err != nil {
 			_ = httpServer.Close()
-			return err
+			stopErr = err
 		}
-		return nil
 	}
-	return nil
+	if ownedSelector != nil {
+		stopErr = errors.Join(stopErr, ownedSelector.Close())
+	}
+	return stopErr
 }
 
 // GetTools returns the current list of available tools
