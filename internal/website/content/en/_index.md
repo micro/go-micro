@@ -1,6 +1,6 @@
 ---
 title: Go Micro
-description: A Go framework for services and agents. RPC, service discovery, messaging, storage, and configuration for distributed applications.
+description: A Go framework for apps, agents and services. RPC, service discovery, messaging, storage, and configuration for distributed applications.
 params:
   body_class: micro-home
 ---
@@ -8,7 +8,7 @@ params:
 <div class="micro-landing">
 <section class="micro-intro" aria-labelledby="intro-title">
 <div>
-<h1 id="intro-title">A Go framework for<br>services and agents.</h1>
+<h1 id="intro-title">A Go framework for<br>apps, agents and services.</h1>
 <p class="micro-lead">Build distributed applications with RPC, service discovery, messaging, storage, and configuration. Create agents that use your services as tools.</p>
 <div class="micro-actions">
 <a class="micro-button" href="/docs/quickstart.html">Get Started</a>
