@@ -26,6 +26,13 @@ and `/v1/models` for discovery. In Go, pass `model.WithBaseURL`,
 `go-micro.dev/v6/model/openai` imported. Features such as streaming and tool
 calling still depend on the endpoint and selected model.
 
+For Cloudflare Workers AI, use
+`https://api.cloudflare.com/client/v4/accounts/<account-id>/ai` as the base URL,
+a Workers AI token as the API key, and a model ID such as
+`@cf/meta/llama-3.1-8b-instruct`. No Cloudflare chat provider is needed.
+Clairic uses a separate decision API; see the
+[Cloudflare decider](https://github.com/micro/go-micro/tree/master/model/cloudflare).
+
 A new built-in provider needs a protocol or behaviour that existing providers
 cannot support, tests, and a maintenance commitment. Changing a URL, default
 model or key variable is not enough. You can also maintain an external Go

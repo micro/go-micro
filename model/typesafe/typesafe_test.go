@@ -230,3 +230,17 @@ func TestDecisionResponseRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUnsupportedTypedQuestions(t *testing.T) {
+	for _, typ := range []model.QuestionType{model.Boolean, model.Text, model.Number, model.Date} {
+		t.Run(string(typ), func(t *testing.T) {
+			data, err := json.Marshal(&model.DecisionRequest{State: "hello", Questions: map[string]model.Question{"q": {Type: typ, Instructions: "Read this value"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validateRequest(data); err == nil {
+				t.Fatal("accepted unsupported question type")
+			}
+		})
+	}
+}
