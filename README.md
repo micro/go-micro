@@ -15,25 +15,30 @@ Each component uses a Go interface with a default implementation that can be rep
 
 ## Getting started
 
-Install the framework:
+Install the released CLI with Go 1.26 or newer:
 
 ```sh
-go get go-micro.dev/v6@latest
+go install go-micro.dev/v6/cmd/micro@v6.18.0
+export PATH="$(go env GOPATH)/bin:$PATH"
+micro new hello
+cd hello
+micro run
 ```
 
-Create a project with the Micro CLI (the `--type` options require the current
-source version until the next release):
+In another terminal (with the CLI on your PATH), call the service:
 
 ```sh
-micro new hello                     # service (default)
-micro new assistant --type agent    # agent
-micro new myapp --type app          # app
+micro call hello Hello.Call '{"name":"Alice"}'
 ```
 
-Run `micro run` inside the generated directory. Call a service with `micro call`,
-talk to an agent with `micro chat`, or open an app in your browser.
-Agent conversations require a configured model provider; service calls do not.
-See [getting started](https://go-micro.dev/docs/quickstart.html) to install the CLI.
+No model or protobuf compiler is required. Use `micro chat` with a configured
+model provider to talk to running services, or scaffold a hosted agent with
+`micro new assistant --agent`.
+
+The current source checkout also supports `micro new assistant --type agent`
+and `micro new myapp --type app`. The `--type` flag and browser app scaffold
+are not in v6.18.0. See [getting started](https://go-micro.dev/docs/quickstart.html)
+for separate source-development instructions and a plain Go service example.
 
 - [Build and run a service](https://go-micro.dev/docs/quickstart.html) — Go code and RPC; no model needed.
 - [Expose services to agents](https://go-micro.dev/docs/guides/cli-gateway.html) — connect your existing agent through MCP, including reflected gRPC services.
