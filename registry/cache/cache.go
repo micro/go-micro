@@ -214,8 +214,23 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 			c.lastRefreshAttempt[service] = time.Now()
 			c.Unlock()
 
-			// Actually call the registry
-			return c.Registry.GetService(service)
+			// Publish a successful refresh before releasing singleflight. A
+			// concurrent caller may arrive after Do returns but before the
+			// original caller resumes; it must not see an empty, throttled
+			// cache for a service that was just found.
+			services, err := c.Registry.GetService(service)
+			if err != nil {
+				return nil, err
+			}
+			snapshot := util.Copy(services)
+			c.Lock()
+			c.status = nil
+			for _, s := range services {
+				c.updateNodeTTLs(service, s.Nodes)
+			}
+			c.set(service, services)
+			c.Unlock()
+			return snapshot, nil
 		})
 
 		services, _ := val.([]*registry.Service)
@@ -232,21 +247,8 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 			return nil, err
 		}
 
-		// Success - reset the status
-		if err := c.getStatus(); err != nil {
-			c.setStatus(nil)
-		}
-
-		// cache results
-		cp := util.Copy(services)
-		c.Lock()
-		for _, s := range services {
-			c.updateNodeTTLs(service, s.Nodes)
-		}
-		c.set(service, services)
-		c.Unlock()
-
-		return cp, nil
+		// Each caller owns its result, including callers sharing a flight.
+		return util.Copy(services), nil
 	}
 
 	// watch service if not watched

@@ -528,3 +528,40 @@ func TestThrottlingClearedOnSuccess(t *testing.T) {
 		t.Errorf("Expected 2 calls total, got %d", callCount2)
 	}
 }
+
+// TestConcurrentColdLookups checks fast registries as well as slow ones.
+// A refresh must be published before another flight can observe its throttle.
+func TestConcurrentColdLookups(t *testing.T) {
+	const name = "test.service"
+	const concurrency = 16
+	for round := 0; round < 200; round++ {
+		mock := &mockRegistry{
+			services: []*registry.Service{{
+				Name: name, Version: "1",
+				Nodes: []*registry.Node{{Id: "node1", Address: "localhost:9090"}},
+			}},
+		}
+		c := New(mock).(*cache)
+		// Isolate lookup publication from unrelated watcher activity.
+		c.watched[name] = true
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(concurrency)
+		for i := 0; i < concurrency; i++ {
+			go func() {
+				defer wg.Done()
+				<-start
+				services, err := c.GetService(name)
+				if err != nil || len(services) != 1 {
+					t.Errorf("round %d: got %d services, err %v", round, len(services), err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		c.Stop()
+		if got := mock.getCallCount(); got != 1 {
+			t.Fatalf("round %d: got %d registry calls, want 1", round, got)
+		}
+	}
+}
