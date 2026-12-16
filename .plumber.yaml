@@ -1,0 +1,17 @@
+# Settings for the workflow check in .github/workflows/plumber.yml.
+# Every Plumber check keeps its default. Only the changes are written here.
+extends: plumber:default
+version: "2.0"
+
+github:
+  controls:
+    githubActionMustComeFromAuthorizedSources:
+      includePlumberDefaults: true
+      trustedGithubActions:
+        # Hugo setup for the go-micro.dev build (website.yml)
+        - peaceiris/actions-hugo
+    # No tag ruleset protects the tags yet. That is a repository setting
+    # (Settings, Rules, Rulesets, a tag ruleset), not something a pull
+    # request can change. Delete these two lines once it exists.
+    tagMustBeProtected:
+      enabled: false
