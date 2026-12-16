@@ -120,14 +120,16 @@ func init() {
 	cmd.Register([]*cli.Command{
 		{
 			Name:      "new",
-			Usage:     "Create a new service",
+			Usage:     "Create a service, agent or app",
 			ArgsUsage: "[name]",
 			UsageText: `  micro new helloworld                          # scaffold a single service
-  micro new weather --agent                    # host an agent on the service
+  micro new assistant --type agent             # scaffold an agent
+  micro new myapp --type app                    # scaffold a web app
   micro new --prompt "a todo list with tasks"    # AI-design multiple services
   micro new --prompt "add tags to the task service"  # extend existing services`,
 			Action: new.Run,
 			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "type", Usage: "Project type: service (default), agent, app"},
 				&cli.BoolFlag{
 					Name:  "agent",
 					Usage: "Host an agent on the generated service (no MCP listener)",

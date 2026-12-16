@@ -1,6 +1,6 @@
 ---
 title: Go Micro
-description: A Go framework for services and agents. RPC, service discovery, messaging, storage, and configuration for distributed applications.
+description: A Go framework for apps, agents and services. RPC, service discovery, messaging, storage, and configuration for distributed applications.
 params:
   body_class: micro-home
 ---
@@ -8,56 +8,94 @@ params:
 <div class="micro-landing">
 <section class="micro-intro" aria-labelledby="intro-title">
 <div>
-<h1 id="intro-title">A Go framework for<br>services and agents.</h1>
-<p class="micro-lead">Build distributed applications with RPC, service discovery, messaging, storage, and configuration. Create agents that use your services as tools.</p>
+<h1 id="intro-title">A Go framework for<br>apps, agents and services.</h1>
+<p class="micro-lead">Build apps with a web interface, agents that use your services as tools, and services that communicate through RPC and messaging.</p>
 <div class="micro-actions">
 <a class="micro-button" href="/docs/quickstart.html">Get Started</a>
 <a class="micro-button micro-button-secondary" href="https://github.com/micro/go-micro">GitHub</a>
 </div>
 <p class="micro-caption">Open source · Apache 2.0</p>
 </div>
-<figure class="micro-example" aria-labelledby="example-title">
-<figcaption id="example-title"><span>Services + agents</span><span>Go</span></figcaption>
+<figure class="micro-example" aria-label="Build with Go Micro">
+<div class="micro-example-tabs" role="tablist" aria-label="Code examples" hidden>
+<button id="tab-apps" type="button" role="tab" aria-controls="example-apps" aria-selected="true">Apps</button>
+<button id="tab-agents" type="button" role="tab" aria-controls="example-agents" aria-selected="false" tabindex="-1">Agents</button>
+<button id="tab-services" type="button" role="tab" aria-controls="example-services" aria-selected="false" tabindex="-1">Services</button>
+<span aria-hidden="true">Go</span>
+</div>
+<div id="example-apps" class="micro-example-panel">
+<h2 class="micro-example-label">Apps</h2>
 {{< highlight go >}}
-agent := micro.NewAgent("support",
-	micro.AgentServices(
-		"tickets", "customers",
-	),
-	micro.AgentPrompt(
-		"Help customers resolve issues.",
-	),
+application := app.New(
+	app.Services(tasks),
+	app.Agents(helper),
 )
 
-if err := agent.Run(); err != nil {
+err := application.Run()
+if err != nil {
 	log.Fatal(err)
 }
 {{< /highlight >}}
-<p>An agent using your existing ticket and customer services as tools.</p>
+<p>Run your service and agent together. Serve your frontend from ui, with service and chat routes included.</p>
+<a href="/docs/apps.html">Build an app →</a>
+</div>
+<div id="example-agents" class="micro-example-panel">
+<h2 class="micro-example-label">Agents</h2>
+{{< highlight go >}}
+helper := micro.NewAgent("helper")
+
+err := helper.Run()
+if err != nil {
+	log.Fatal(err)
+}
+{{< /highlight >}}
+<p>Agents discover services as tools by default. Add instructions or restrict services when you need to.</p>
 <a href="/docs/agents.html#standalone-agent">Build an agent →</a>
+</div>
+<div id="example-services" class="micro-example-panel">
+<h2 class="micro-example-label">Services</h2>
+{{< highlight go >}}
+tasks := micro.NewService("tasks")
+
+err := tasks.Handle(new(Tasks))
+if err != nil {
+	log.Fatal(err)
+}
+
+err = tasks.Run()
+if err != nil {
+	log.Fatal(err)
+}
+{{< /highlight >}}
+<p>Implement your task operations in Go. Applications, other services and agents can call them.</p>
+<a href="/docs/quickstart.html">Build a service →</a>
+</div>
 </figure>
 </section>
 
 <section class="micro-journey" aria-label="Explore the framework">
 <ul class="micro-steps">
 <li>
-<h2>Build services</h2>
-<p>Write application capabilities in Go. Connect services through RPC and messaging.</p>
-<a href="/docs/quickstart.html">Services →</a>
+<h2>Apps</h2>
+<p>Bring a web interface, agents and services together in one application. Share startup, discovery and shutdown.</p>
+<a href="/docs/apps.html">Build an app →</a>
 </li>
 <li>
-<h2>Build agents</h2>
-<p>Combine models with your services to answer questions and perform work.</p>
-<a href="/docs/agents.html">Agents →</a>
+<h2>Agents</h2>
+<p>Use models to answer questions and perform work. Your services provide the tools an agent can use.</p>
+<a href="/docs/agents.html">Build an agent →</a>
 </li>
 <li>
-<h2>Connect other agents</h2>
-<p>Expose your services through MCP for use by existing agents and tools.</p>
-<a href="/docs/guides/services-with-claude-code.html">MCP →</a>
+<h2>Services</h2>
+<p>Define your application's capabilities in Go. Connect them through RPC and messaging, with discovery built in.</p>
+<a href="/docs/quickstart.html">Build a service →</a>
 </li>
 </ul>
 <div class="micro-follow">
-<p>Each component uses a Go interface with a default implementation you can replace. Choose the components your application needs.</p>
-<a href="/docs/reference.html">Framework reference →</a>
+<p>Use each independently or compose them. The MCP gateway also makes your services available to external agents.</p>
+<a href="/docs/guides/cli-gateway.html">Connect through MCP →</a>
 </div>
 </section>
 </div>
+
+<script src="/js/landing-examples.js" defer></script>

@@ -237,7 +237,7 @@ import "go-micro.dev/v6/gateway/mcp"
 
 func main() {
     service := micro.NewService("tasks",
-        mcp.WithMCP(":3000"), // MCP gateway starts automatically
+        mcp.WithMCP("127.0.0.1:3000"), // MCP gateway starts automatically
     )
     service.Init()
     // register handlers...

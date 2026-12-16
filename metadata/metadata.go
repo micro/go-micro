@@ -20,8 +20,13 @@ func (md Metadata) Get(key string) (string, bool) {
 		return val, ok
 	}
 
-	// attempt to get lower case
-	val, ok = md[strings.Title(key)]
+	// attempt to get title case
+	if val, ok = md[strings.Title(key)]; ok {
+		return val, ok
+	}
+
+	// attempt to get lower case, as gRPC (HTTP/2) delivers header keys
+	val, ok = md[strings.ToLower(key)]
 	return val, ok
 }
 
@@ -34,6 +39,8 @@ func (md Metadata) Delete(key string) {
 	delete(md, key)
 	// delete also Title key
 	delete(md, strings.Title(key))
+	// delete also lower case key
+	delete(md, strings.ToLower(key))
 }
 
 // Copy makes a copy of the metadata.
@@ -70,16 +77,7 @@ func Get(ctx context.Context, key string) (string, bool) {
 	if !ok {
 		return "", ok
 	}
-	// attempt to get as is
-	val, ok := md[key]
-	if ok {
-		return val, ok
-	}
-
-	// attempt to get lower case
-	val, ok = md[strings.Title(key)]
-
-	return val, ok
+	return md.Get(key)
 }
 
 // FromContext returns metadata from the given context.

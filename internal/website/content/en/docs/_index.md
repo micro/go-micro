@@ -9,6 +9,7 @@ cascade:
     exclude_search: true
 menu:
   main:
+    pre: <i class="fa-solid fa-book" aria-hidden="true"></i>
     weight: 10
 ---
 

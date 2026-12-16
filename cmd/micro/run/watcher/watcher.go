@@ -163,8 +163,10 @@ func (w *Watcher) scan(notify bool) []string {
 				return nil
 			}
 
-			// Only watch .go files
-			if !strings.HasSuffix(path, ".go") {
+			// Rebuild embedded web assets as well as Go source.
+			switch filepath.Ext(path) {
+			case ".go", ".html", ".css", ".js", ".svg":
+			default:
 				return nil
 			}
 

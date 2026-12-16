@@ -139,45 +139,20 @@ func TestWebSocket_ToolsCall_AuthRequired(t *testing.T) {
 		Scopes:   []string{"blog:write"},
 	}
 
-	t.Run("missing token", func(t *testing.T) {
-		conn := wsDialer(t, ts.URL+"/mcp/ws", nil)
-		resp := sendJSONRPC(t, conn, "tools/call", 1, map[string]interface{}{
-			"name":      "svc.Do",
-			"arguments": map[string]interface{}{},
-		})
-		if resp.Error == nil || resp.Error.Message != "Unauthorized" {
-			t.Errorf("expected Unauthorized, got %+v", resp.Error)
+	for _, token := range []string{"", "bad-token"} {
+		headers := http.Header{}
+		if token != "" {
+			headers.Set("Authorization", "Bearer "+token)
 		}
-	})
-
-	t.Run("invalid token", func(t *testing.T) {
-		conn := wsDialer(t, ts.URL+"/mcp/ws", nil)
-		resp := sendJSONRPC(t, conn, "tools/call", 1, map[string]interface{}{
-			"name":      "svc.Do",
-			"arguments": map[string]interface{}{},
-			"_token":    "bad-token",
-		})
-		if resp.Error == nil || resp.Error.Message != "Unauthorized" {
-			t.Errorf("expected Unauthorized, got %+v", resp.Error)
+		conn, rsp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/mcp/ws", headers)
+		if conn != nil {
+			conn.Close()
 		}
-	})
-
-	t.Run("valid token via param", func(t *testing.T) {
-		conn := wsDialer(t, ts.URL+"/mcp/ws", nil)
-		resp := sendJSONRPC(t, conn, "tools/call", 1, map[string]interface{}{
-			"name":      "svc.Do",
-			"arguments": map[string]interface{}{},
-			"_token":    "valid-token",
-		})
-		// Auth passes → the tool runs; RPC fails (no backend) → isError result,
-		// not a JSON-RPC protocol error (which would mean auth failed).
-		if resp.Error != nil {
-			t.Fatalf("expected no protocol error (auth passed), got %+v", resp.Error)
+		if err == nil || rsp == nil || rsp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("unauthorized upgrade: %v, %v", rsp, err)
 		}
-		if !isToolError(resp.Result) {
-			t.Fatalf("expected isError tool result, got %+v", resp.Result)
-		}
-	})
+		rsp.Body.Close()
+	}
 
 	t.Run("valid token via header", func(t *testing.T) {
 		headers := http.Header{}
@@ -213,7 +188,7 @@ func TestWebSocket_ToolsCall_InsufficientScopes(t *testing.T) {
 		Scopes:   []string{"blog:write"},
 	}
 
-	conn := wsDialer(t, ts.URL+"/mcp/ws", nil)
+	conn := wsDialer(t, ts.URL+"/mcp/ws", http.Header{"Authorization": []string{"Bearer readonly"}})
 	resp := sendJSONRPC(t, conn, "tools/call", 1, map[string]interface{}{
 		"name":      "svc.Do",
 		"arguments": map[string]interface{}{},

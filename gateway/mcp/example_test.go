@@ -14,7 +14,7 @@ import (
 // Example_withMCP shows the simplest way to add MCP to a service using WithMCP
 func Example_withMCP() {
 	// One line to make your service AI-accessible
-	service := micro.NewService("myservice", WithMCP(":3000"))
+	service := micro.NewService("myservice", WithMCP("127.0.0.1:3000"))
 	service.Init()
 	service.Run()
 }
@@ -29,7 +29,7 @@ func Example_inlineGateway() {
 	go func() {
 		if err := Serve(Options{
 			Registry: service.Options().Registry,
-			Address:  ":3000",
+			Address:  "127.0.0.1:3000",
 		}); err != nil {
 			log.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func Example_inlineGateway() {
 func Example_standaloneGateway() {
 	// Standalone MCP gateway
 	// Discovers all services via registry
-	if err := ListenAndServe(":3000", Options{
+	if err := ListenAndServe("127.0.0.1:3000", Options{
 		Registry: registry.NewMDNSRegistry(),
 	}); err != nil {
 		log.Fatal(err)
@@ -58,7 +58,7 @@ func Example_withAuthentication() {
 	go func() {
 		if err := Serve(Options{
 			Registry: service.Options().Registry,
-			Address:  ":3000",
+			Address:  "127.0.0.1:3000",
 			AuthFunc: func(r *http.Request) error {
 				token := r.Header.Get("Authorization")
 				if token == "" {
@@ -86,7 +86,7 @@ func Example_customContext() {
 	go func() {
 		if err := Serve(Options{
 			Registry: service.Options().Registry,
-			Address:  ":3000",
+			Address:  "127.0.0.1:3000",
 			Context:  ctx,
 		}); err != nil {
 			log.Fatal(err)
@@ -110,7 +110,7 @@ func Example_withScopesAndTracing() {
 	go func() {
 		if err := Serve(Options{
 			Registry: service.Options().Registry,
-			Address:  ":3000",
+			Address:  "127.0.0.1:3000",
 
 			// Auth inspects Bearer tokens and enforces per-tool scopes
 			Auth: authProvider,

@@ -11,7 +11,7 @@ import "go-micro.dev/v6/gateway/mcp"
 
 func main() {
     service := micro.NewService("myservice",
-        mcp.WithMCP(":3001"),  // Add this line
+        mcp.WithMCP("127.0.0.1:3001"),  // Add this line
     )
     service.Init()
     // ... register handlers as before

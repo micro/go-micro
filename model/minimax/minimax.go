@@ -1,7 +1,7 @@
 // Package minimax implements the MiniMax model provider.
 //
-// MiniMax offers MiniMax-M3.1-Flash and MiniMax-M3 via an OpenAI-compatible
-// chat completions endpoint.
+// MiniMax offers MiniMax-M4, MiniMax-M3.1-Flash, and MiniMax-M3 via an
+// OpenAI-compatible chat completions endpoint.
 //
 // Usage:
 //
@@ -72,30 +72,33 @@ func (p *Provider) Stream(ctx context.Context, req *model.Request, opts ...model
 	return openaiapi.StreamWithRequest(ctx, p.opts, req, "/v1/chat/completions", p.prepareRequest)
 }
 
+func (p *Provider) requiresAdaptiveThinking() bool {
+	return p.opts.Model == "MiniMax-M4" || p.opts.Model == "MiniMax-M3.1-Flash"
+}
+
 func (p *Provider) validateOptions() error {
-	if p.opts.Model == "MiniMax-M3.1-Flash" {
+	if p.requiresAdaptiveThinking() {
 		if p.opts.Thinking != "" && p.opts.Thinking != model.ThinkingAdaptive {
-			return fmt.Errorf("MiniMax-M3.1-Flash supports only adaptive thinking")
+			return fmt.Errorf("%s supports only adaptive thinking", p.opts.Model)
 		}
 		switch p.opts.Effort {
 		case "", "low", "medium", "high", "xhigh", "max":
 		default:
-			return fmt.Errorf("unsupported MiniMax-M3.1-Flash reasoning effort: %q", p.opts.Effort)
+			return fmt.Errorf("unsupported %s reasoning effort: %q", p.opts.Model, p.opts.Effort)
 		}
 	}
 	return nil
 }
 
 func (p *Provider) prepareRequest(req map[string]any) {
-	switch p.opts.Model {
-	case "MiniMax-M3":
+	if p.requiresAdaptiveThinking() {
+		req["thinking"] = map[string]any{"type": "adaptive"}
+	} else if p.opts.Model == "MiniMax-M3" {
 		// M3 ignores reasoning effort; its default thinking mode is adaptive.
 		delete(req, "reasoning_effort")
 		if p.opts.Thinking != "" {
 			req["thinking"] = map[string]any{"type": p.opts.Thinking}
 		}
-	case "MiniMax-M3.1-Flash":
-		req["thinking"] = map[string]any{"type": "adaptive"}
 	}
 }
 

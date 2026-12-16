@@ -60,7 +60,7 @@ The key insight: **you don't need to write any agent-specific code**. The MCP ga
 ```go
 service := micro.NewService("platform",
     micro.Address(":9090"),
-    mcp.WithMCP(":3001"),  // This one line makes everything AI-accessible
+    mcp.WithMCP("127.0.0.1:3001"),  // This one line makes everything AI-accessible
 )
 
 service.Handle(&Users{})

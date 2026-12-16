@@ -22,6 +22,28 @@ go get go-micro.dev/v6@v6.15.1
 
 This guide uses v6.15.1 of both the framework and CLI.
 
+## Generate a project
+
+With a CLI built from the current source checkout, choose a project type:
+
+```sh
+micro new hello
+micro new assistant --type agent
+micro new myapp --type app
+```
+
+Service is the default. Inside any generated directory, run `micro run`.
+It builds the project, starts it, and rebuilds when Go files or web assets change.
+
+- **Service:** call `micro call hello Hello.Call '{"name":"Alice"}'` from another terminal.
+- **Agent:** configure a model provider key, then use `micro chat assistant`.
+- **App:** open http://127.0.0.1:8080. The service form works without a model;
+  configure a provider to use the agent.
+
+The `--type` options are not included in v6.15.1. For source development,
+set `MICRO_NEW_GO_MICRO_REPLACE` to the absolute path of your Go Micro checkout
+when generating projects, so they use the matching framework code.
+
 ## Write a service
 
 Save this as `main.go`. Replace the handler body with your application's logic:

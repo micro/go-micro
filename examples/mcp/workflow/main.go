@@ -349,7 +349,7 @@ func (s *NotificationService) List(ctx context.Context, req *ListNotificationsRe
 func main() {
 	service := micro.NewService("shop",
 		micro.Address(":9090"),
-		mcp.WithMCP(":3001"),
+		mcp.WithMCP("127.0.0.1:3001"),
 	)
 	service.Init()
 

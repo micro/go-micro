@@ -121,11 +121,8 @@ func (s *Server) handleStreamableHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.opts.AuthFunc != nil {
-		if err := s.opts.AuthFunc(r); err != nil {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
+	if !s.authenticate(w, r) {
+		return
 	}
 
 	switch r.Method {

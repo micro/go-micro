@@ -18,6 +18,27 @@ func TestMetadataSet(t *testing.T) {
 	}
 }
 
+func TestMetadataGetLowerCase(t *testing.T) {
+	// the gRPC server stores incoming keys in lower case
+	md := Metadata{
+		"micro-trace-id": "abc",
+	}
+
+	if val, ok := md.Get("Micro-Trace-Id"); !ok || val != "abc" {
+		t.Fatalf("Metadata.Get(Micro-Trace-Id) = %q, %v; want abc, true", val, ok)
+	}
+
+	ctx := NewContext(context.TODO(), md)
+	if val, ok := Get(ctx, "Micro-Trace-Id"); !ok || val != "abc" {
+		t.Fatalf("Get(ctx, Micro-Trace-Id) = %q, %v; want abc, true", val, ok)
+	}
+
+	md.Delete("Micro-Trace-Id")
+	if _, ok := md["micro-trace-id"]; ok {
+		t.Fatal("key micro-trace-id not deleted")
+	}
+}
+
 func TestMetadataDelete(t *testing.T) {
 	md := Metadata{
 		"Foo": "bar",

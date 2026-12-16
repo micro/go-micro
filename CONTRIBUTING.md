@@ -128,6 +128,17 @@ richgo test -v ./...
 - Update README.md for major features
 - Add godoc comments for exported functions/types
 
+### Workflow Changes
+
+`.github/workflows/actions.lock` records the commit of every action the
+workflows use. After adding or changing a `uses:` line, regenerate it with the
+actions-lock GitHub CLI extension and commit it with the change:
+
+```bash
+gh extension install github/gh-actions-lock
+gh actions-lock
+```
+
 ## Pull Request Process
 
 1. **Update your branch**

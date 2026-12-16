@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/chzyer/readline"
 )
 
@@ -93,7 +94,8 @@ func TestStreamedReferenceLinks(t *testing.T) {
 			}
 			d.flush()
 			d.flush()
-			if strings.Count(output.String(), "https://example.com") != 1 {
+			// Count visible URLs, excluding terminal hyperlink control sequences.
+			if strings.Count(ansi.Strip(output.String()), "https://example.com") != 1 {
 				t.Fatalf("link lost or repeated: %q", output.String())
 			}
 			if strings.Count(output.String(), "Introduction.") != 1 {

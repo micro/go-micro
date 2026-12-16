@@ -82,8 +82,8 @@ at startup. Configure the same token in your MCP client's Authorization header.
 Use HTTPS for remote access.
 
 `--mcp-tool` selects the MCP operations to expose; repeat it for additional tools.
-It does not restrict the HTTP API. Without it, MCP exposes all discovered tools,
-including framework operations. See the [gateway reference](https://github.com/micro/go-micro/blob/master/cmd/micro/README.md#micro-gateway)
+It does not restrict the HTTP API. Without it, MCP exposes all discovered service tools. Framework operations
+require an explicit `--mcp-framework-tools` opt-in in the current source version. See the [gateway reference](https://github.com/micro/go-micro/blob/master/cmd/micro/README.md#micro-gateway)
 for authentication and scopes.
 
 The gateway also exposes HTTP independently of MCP:
