@@ -21,6 +21,90 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: One-off published v6.18.0 archive verification (#5099)
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          tmp=$(mktemp -d)
+          server_pid=""
+          cleanup() {
+            if [[ -n "$server_pid" ]]; then
+              kill -INT "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            fi
+            if [[ -f "$tmp/server.log" ]]; then
+              tail -n 100 "$tmp/server.log"
+            fi
+            rm -rf "$tmp"
+          }
+          trap cleanup EXIT
+          go version
+          uname -sm
+          export GOWORK=off
+          export GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)"
+          export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+          unset MICRO_NEW_GO_MICRO_REPLACE MICRO_NEW_PROMPT
+          mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$tmp/bin" "$tmp/project" "$tmp/probe"
+          cd "$tmp"
+          url=https://github.com/micro/go-micro/releases/download/v6.18.0
+          curl --retry 2 -fsSLO "$url/micro_linux_amd64.tar.gz"
+          curl --retry 2 -fsSLO "$url/go-micro_6.18.0_checksums.txt"
+          sha256sum --check --ignore-missing go-micro_6.18.0_checksums.txt
+          echo 'fe2fbf5c2a64e02ed3644ccafbe7181305e21d522ee7c8ae320ff147f2ece56a  micro_linux_amd64.tar.gz' | sha256sum --check
+          MICRO_VERSION=v6.18.0 MICRO_INSTALL_DIR="$tmp/bin" MICRO_INSTALL_ARCHIVE="$tmp/micro_linux_amd64.tar.gz" sh "$root/scripts/install.sh"
+          export PATH="$tmp/bin:$PATH"
+          micro --version
+          go version -m "$tmp/bin/micro"
+          micro new --help
+          # Observe the initial requirement before tidy normalizes 'latest'.
+          # The wrapper forwards all invocations to the actual Go executable.
+          export REAL_GO="$(command -v go)" INITIAL_MOD="$tmp/initial.mod"
+          cat > "$tmp/probe/go" <<'SH'
+          #!/bin/sh
+          if [ "$1" = mod ] && [ "$2" = tidy ]; then
+            cp go.mod "$INITIAL_MOD"
+          fi
+          exec "$REAL_GO" "$@"
+          SH
+          chmod +x "$tmp/probe/go"
+          cd "$tmp/project"
+          PATH="$tmp/probe:$PATH" micro new hello
+          test -s "$INITIAL_MOD"
+          echo '=== Scaffold go.mod before tidy ==='
+          cat "$INITIAL_MOD"
+          cd hello
+          echo '=== Resolved go.mod ==='
+          cat go.mod
+          go list -m -json go-micro.dev/v6 | tee "$tmp/module.json"
+          python3 - "$tmp/module.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              m = json.load(f)
+          assert m["Version"] == "v6.18.0" and not m.get("Replace"), m
+          PY
+          timeout --signal=INT --kill-after=10s 8m micro run > "$tmp/server.log" 2>&1 &
+          server_pid=$!
+          ok=false
+          for i in $(seq 1 70); do
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              echo "micro run exited before the service responded" >&2
+              exit 1
+            fi
+            if timeout 5s micro call hello Hello.Call '{"name":"Alice"}' > "$tmp/call.out" 2>&1 && grep -Fq 'Hello Alice' "$tmp/call.out"; then
+              cat "$tmp/call.out"
+              ok=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ok" != true ]]; then
+            cat "$tmp/call.out"
+            exit 1
+          fi
+          echo '=== Check exact version before tidy ==='
+          grep -Eq 'go-micro\.dev/v6[[:space:]]+v6\.18\.0([[:space:]]|$)' "$INITIAL_MOD"
       - name: Build all packages
         run: go build ./...
       - name: Test CLI journeys, agents, recovery and providers
