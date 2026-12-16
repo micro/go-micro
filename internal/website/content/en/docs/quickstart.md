@@ -7,44 +7,64 @@ params:
 
 Build and run a Go service, then call it over RPC. No model or agent is needed.
 
-## Install
+## Install the released CLI
 
 With [Go 1.26 or newer](https://go.dev/doc/install):
 
 ```sh
-go install go-micro.dev/v6/cmd/micro@v6.15.1
+go install go-micro.dev/v6/cmd/micro@v6.18.0
 export PATH="$(go env GOPATH)/bin:$PATH"
-mkdir my-app
-cd my-app
-go mod init example.com/my-app
-go get go-micro.dev/v6@v6.15.1
+micro --version
 ```
 
-This guide uses v6.15.1 of both the framework and CLI.
+On Linux or macOS, you can alternatively install the published CLI archive
+for that version (Go is still needed to build projects):
 
-## Generate a project
+```sh
+curl -fsSL https://go-micro.dev/install.sh | MICRO_VERSION=v6.18.0 sh
+```
 
-With a CLI built from the current source checkout, choose a project type:
+Follow the installer's PATH instructions if needed. The following examples
+target v6.18.0. Ensure `MICRO_NEW_GO_MICRO_REPLACE` is unset when using the
+released CLI; local replacements are for source development only.
+
+## Generate and run a service
+
+From a directory where you want to create a project:
 
 ```sh
 micro new hello
-micro new assistant --type agent
-micro new myapp --type app
+cd hello
+micro run
 ```
 
-Service is the default. Inside any generated directory, run `micro run`.
-It builds the project, starts it, and rebuilds when Go files or web assets change.
+Leave it running. In another terminal, with the same CLI on your PATH:
 
-- **Service:** call `micro call hello Hello.Call '{"name":"Alice"}'` from another terminal.
-- **Agent:** configure a model provider key, then use `micro chat assistant`.
-- **App:** open http://127.0.0.1:8080. The service form works without a model;
-  configure a provider to use the agent.
+```sh
+micro call hello Hello.Call '{"name":"Alice"}'
+```
 
-The `--type` options are not included in v6.15.1. For source development,
-set `MICRO_NEW_GO_MICRO_REPLACE` to the absolute path of your Go Micro checkout
-when generating projects, so they use the matching framework code.
+The generated handler returns a greeting containing `Hello Alice`. No model
+credentials or protobuf compiler are required. Stop the service with Ctrl-C
+when finished.
+
+To talk to a running service, start `micro chat` in another terminal and
+configure a model provider. Alternatively, scaffold a hosted agent with
+`micro new assistant --agent` from the parent directory, then enter
+`assistant`, configure the provider (for example, set `OPENAI_API_KEY` in the
+service terminal), and run `micro run`. Connect from another terminal with
+`micro chat assistant`.
 
 ## Write a service
+
+Alternatively, create a separate project from the parent directory:
+
+```sh
+mkdir my-app
+cd my-app
+go mod init example.com/my-app
+go get go-micro.dev/v6@v6.18.0
+```
 
 Save this as `main.go`. Replace the handler body with your application's logic:
 
@@ -85,6 +105,7 @@ func main() {
 Start it and leave it running:
 
 ```sh
+go mod tidy
 go run .
 ```
 
@@ -111,3 +132,32 @@ Your service is running and can be called by other applications. You can stop he
 
 - [Services](services.md): service calls, discovery, and protobuf contracts.
 - [Agents](agents.md): define your own agent in Go.
+
+## Preview project types from current source (not released)
+
+The `--type` flag and app scaffold are not available in v6.18.0. To try them,
+build a separate CLI from the current Go Micro checkout. From its root:
+
+```sh
+export MICRO_NEW_GO_MICRO_REPLACE="$(pwd)"
+go build -o /tmp/micro-source ./cmd/micro
+```
+
+Change to a directory outside the checkout before generating projects. Use the
+source binary explicitly so it does not replace your released CLI:
+
+```sh
+/tmp/micro-source new assistant --type agent
+/tmp/micro-source new myapp --type app
+```
+
+Use distinct project names if those directories already exist. Run
+`/tmp/micro-source run` inside either generated directory. For the agent,
+configure a model provider in the service terminal and use
+`/tmp/micro-source chat assistant` in another terminal. For the app, open
+http://127.0.0.1:8080; its service form does not need a model, but agent
+interactions do. Stop one project before running the other.
+
+The replacement environment variable makes generated projects use the checkout;
+these are source-development projects, not verification of a released module.
+Unset `MICRO_NEW_GO_MICRO_REPLACE` before returning to released scaffolding.
