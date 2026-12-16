@@ -59,17 +59,23 @@ func microVersion() string {
 	if !ok {
 		return "latest"
 	}
+	return microVersionFromBuildInfo(bi)
+}
+
+func microVersionFromBuildInfo(bi *debug.BuildInfo) string {
 	isRelease := func(v string) bool {
 		return strings.HasPrefix(v, "v") && !strings.Contains(v, "devel")
 	}
 	// cmd/micro is part of the go-micro.dev/v6 module, so for an installed
-	// binary the main module version is the framework version.
+	// binary the main module version is the framework version. Go 1.24+
+	// appends +dirty for a modified checkout; that build marker is not
+	// part of the downloadable module version.
 	if bi.Main.Path == "go-micro.dev/v6" && isRelease(bi.Main.Version) {
-		return bi.Main.Version
+		return strings.TrimSuffix(bi.Main.Version, "+dirty")
 	}
 	for _, dep := range bi.Deps {
 		if dep.Path == "go-micro.dev/v6" && isRelease(dep.Version) {
-			return dep.Version
+			return strings.TrimSuffix(dep.Version, "+dirty")
 		}
 	}
 	return "latest"

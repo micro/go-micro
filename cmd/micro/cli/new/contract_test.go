@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,31 @@ func TestZeroToOneNoMCPContract(t *testing.T) {
 	generated.build(t)
 	generated.run(t)
 	generated.call(t, "Bob", "Hello Bob")
+}
+
+func TestMicroVersionFromBuildInfo(t *testing.T) {
+	const module = "go-micro.dev/v6"
+	for _, tc := range []struct {
+		name string
+		main debug.Module
+		deps []*debug.Module
+		want string
+	}{
+		{"release archive", debug.Module{Path: module, Version: "v6.18.0+dirty"}, nil, "v6.18.0"},
+		{"clean release", debug.Module{Path: module, Version: "v6.18.0"}, nil, "v6.18.0"},
+		{"prerelease", debug.Module{Path: module, Version: "v6.19.0-rc.1+dirty"}, nil, "v6.19.0-rc.1"},
+		{"pseudo-version", debug.Module{Path: module, Version: "v6.18.1-0.20261216190000-0123456789ab+dirty"}, nil, "v6.18.1-0.20261216190000-0123456789ab"},
+		{"dependency", debug.Module{Path: "example.com/cli", Version: "v1.0.0"}, []*debug.Module{{Path: module, Version: "v6.18.0+dirty"}}, "v6.18.0"},
+		{"development", debug.Module{Path: module, Version: "(devel)"}, nil, "latest"},
+		{"unrelated module", debug.Module{Path: "example.com/cli", Version: "v1.0.0"}, nil, "latest"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := &debug.BuildInfo{Main: tc.main, Deps: tc.deps}
+			if got := microVersionFromBuildInfo(info); got != tc.want {
+				t.Fatalf("module version = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestPrintNextSteps(t *testing.T) {
