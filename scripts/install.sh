@@ -105,8 +105,13 @@ case ":$PATH:" in
 esac
 
 echo ""
-echo "Get started:"
-echo "  micro new myservice    # Create a new service"
-echo "  micro run              # Run locally"
-echo "  micro deploy           # Deploy to server"
+echo "Get started (Go toolchain required):"
+echo "  micro new hello"
+echo "  cd hello"
+echo "  micro run"
+echo "In another terminal (with micro on your PATH):"
+echo "  micro call hello Hello.Call '{\"name\":\"Alice\"}'"
+echo "  micro chat             # Optional; requires a model provider"
+echo "For agent and browser app examples, including source-only options:"
+echo "  https://go-micro.dev/docs/quickstart.html"
 echo ""
