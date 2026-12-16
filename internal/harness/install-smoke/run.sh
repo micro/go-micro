@@ -27,6 +27,18 @@ PATH="$INSTALL_DIR:$PATH" \
 
 cmp "$ROOT/scripts/install.sh" "$ROOT/internal/website/static/install.sh"
 
+# The installer must describe the released, model-optional service path.
+grep -Fx '  micro new hello' "$TMP_DIR/install.out"
+grep -Fx '  cd hello' "$TMP_DIR/install.out"
+grep -Fx '  micro run' "$TMP_DIR/install.out"
+grep -Fx "  micro call hello Hello.Call '{\"name\":\"Alice\"}'" "$TMP_DIR/install.out"
+grep -F '  micro chat' "$TMP_DIR/install.out"
+grep -F 'https://go-micro.dev/docs/quickstart.html' "$TMP_DIR/install.out"
+if grep -Eq 'micro deploy|--type' "$TMP_DIR/install.out"; then
+  echo "installer advertises a command outside the released first-run path" >&2
+  exit 1
+fi
+
 MICRO="$INSTALL_DIR/micro"
 if [[ ! -x "$MICRO" ]]; then
   echo "installed micro binary not found at $MICRO" >&2
