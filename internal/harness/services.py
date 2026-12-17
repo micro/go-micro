@@ -61,6 +61,7 @@ def wait_port(number, process):
 class Model(http.server.BaseHTTPRequestHandler):
     calls = 0
     weather_calls = 0
+    followups = 0
 
     def log_message(self, *args):
         pass
@@ -69,7 +70,13 @@ class Model(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         results = [m for m in request["messages"] if m["role"] == "tool"]
         weather = any("Weather_Call" in t["function"]["name"] for t in request.get("tools", []))
-        if weather:
+        users = [m["content"] for m in request["messages"] if m["role"] == "user"]
+        if users and users[-1] == "Which of those should I do first?":
+            assert "What notes do I have?" in users[:-1], users
+            assert any(m["role"] == "assistant" and "Review the release; Update the documentation." in (m.get("content") or "") for m in request["messages"]), request["messages"]
+            Model.followups += 1
+            message = {"role": "assistant", "content": "Start with the release review."}
+        elif weather:
             names = [t["function"]["name"] for t in request["tools"]]
             assert not any("_Agent" in name for name in names), names
             if results:
@@ -225,6 +232,15 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
     assert remote.returncode == 0 and "Review the release" in remote.stdout, (remote.stdout, remote.stderr)
     assert Model.calls == 2, Model.calls
     print("PASS: documented custom Go agent; micro chat connects without client credentials", flush=True)
+
+    # Verify that a remote agent retains history within one fresh CLI session.
+    # The fixture answers the second question only when it sees the prior turn.
+    followup = subprocess.run([MICRO, "chat", "--new", "assistant"],
+                              input="What notes do I have?\nWhich of those should I do first?\nexit\n",
+                              env=remote_env, cwd=work, capture_output=True, text=True, timeout=30)
+    assert followup.returncode == 0 and "Review the release" in followup.stdout and "Start with the release review." in followup.stdout, (followup.stdout, followup.stderr)
+    assert Model.calls == 3 and Model.followups == 1, (Model.calls, Model.followups)
+    print("PASS: remote agent contextual follow-up in one CLI session (scripted model)", flush=True)
 
     if not VERSION:
         # Exercise agent switching in the real interactive terminal.
