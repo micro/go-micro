@@ -55,9 +55,10 @@ func TestInteractiveTerminalCancellationPTY(t *testing.T) {
 }
 
 const interactiveCancellationProbe = `
-import os, pty, select, signal, subprocess, sys, termios, time
+import fcntl, os, pty, select, signal, struct, subprocess, sys, termios, time
 for mode in ("early", "active", "partial"):
     master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
     before = termios.tcgetattr(slave)
     output = bytearray()
     p = subprocess.Popen(
