@@ -95,7 +95,7 @@ func (t *chatTerminal) Close() error {
 	t.closeOnce.Do(func() {
 		t.closing.Store(true)
 		t.cancel()
-		// If no input was ever requested, wake the worker after cancelling
+		// If no input was ever requested, wake the worker after canceling
 		// its reader. This cannot consume a key, and establishes that its
 		// WaitGroup.Add has completed before the library's Close calls Wait.
 		select {
