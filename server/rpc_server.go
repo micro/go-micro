@@ -109,13 +109,10 @@ func (s *rpcServer) ServeConn(sock transport.Socket) {
 	defer func() {
 		// Only wait if there's no error
 		if gerr != nil {
-			select {
-			case <-s.exit:
-			default:
-				// EOF is expected if the client closes the connection
-				if !errors.Is(gerr, io.EOF) {
-					logger.Logf(log.ErrorLevel, "error while serving connection: %v", gerr)
-				}
+			// Only the registrar may receive the Stop request on s.exit.
+			// EOF is expected if the client closes the connection.
+			if !errors.Is(gerr, io.EOF) {
+				logger.Logf(log.ErrorLevel, "error while serving connection: %v", gerr)
 			}
 		} else {
 			wg.Wait()
