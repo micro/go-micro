@@ -370,6 +370,18 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
             html = page.read().decode()
             assert 'id="hello"' in html and 'id="chat"' in html, html
         assert post(app_url + "/api/hello", {"name": "Bob"})["msg"] == "Hello Bob"
+        # A custom Web handler replaces the default routes, including those for
+        # the actual services and agents hosted by this generated application.
+        for route, payload in (
+            ("/api/services/helloapp/Helloapp.Call", {"name": "Bob"}),
+            ("/api/agents/helloapp-assistant", {"message": "Greet Alice"}),
+        ):
+            try:
+                post(app_url + route, payload)
+                raise AssertionError(f"default route exposed by custom handler: {route}")
+            except urllib.error.HTTPError as e:
+                assert e.code == 404, (route, e.code)
+        print("PASS: custom app handler does not expose default service or agent routes", flush=True)
         try:
             post(app_url + "/api/chat", {"message": "Greet Alice"})
             raise AssertionError("chat accepted without a model")
