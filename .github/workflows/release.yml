@@ -57,6 +57,8 @@ jobs:
           import (
             "fmt"
             "os"
+            "time"
+            "io"
             "github.com/chzyer/readline"
           )
 
@@ -66,7 +68,20 @@ jobs:
             }
             t, err := readline.NewEx(&readline.Config{Prompt: "probe > "})
             if err != nil { panic(err) }
-            if err := t.Close(); err != nil { panic(err) }
+            if len(os.Args) > 1 {
+              done := make(chan error, 1)
+              go func() { _, err := t.Readline(); done <- err }()
+              deadline := time.Now().Add(2*time.Second)
+              for !t.Terminal.IsReading() {
+                if time.Now().After(deadline) { panic("read never started") }
+                time.Sleep(time.Millisecond)
+              }
+              if err := t.Close(); err != nil { panic(err) }
+              select {
+              case err := <-done: if err != io.EOF { panic(fmt.Sprintf("read error: %v", err)) }
+              case <-time.After(2*time.Second): panic("read did not stop")
+              }
+            } else if err := t.Close(); err != nil { panic(err) }
             fmt.Println("close completed")
           }
           GO
@@ -84,3 +99,20 @@ jobs:
           done
           echo "failed PTY attempts: $failures/100"
           test "$failures" -eq 0
+          # Keep stdin open without supplying input: exercise actual blocked read.
+          python3 - "$RUNNER_TEMP/readline-probe" <<'PY'
+          import os, pty, subprocess, sys, termios
+          for i in range(20):
+              master, slave = pty.openpty()
+              before = termios.tcgetattr(slave)
+              try:
+                  p = subprocess.Popen([sys.argv[1], "active"], stdin=slave, stdout=slave, stderr=slave)
+                  try:
+                      assert p.wait(timeout=8) == 0, f"active close failed {i}"
+                      assert termios.tcgetattr(slave) == before, "terminal not restored"
+                  finally:
+                      if p.poll() is None: p.kill(); p.wait()
+              finally:
+                  os.close(master); os.close(slave)
+          print("20 active-read close attempts passed")
+          PY
