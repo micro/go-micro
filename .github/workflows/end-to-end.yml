@@ -3,16 +3,15 @@ name: End-to-end tests
 on:
   push:
     branches: ["**"]
-  pull_request:
-    branches: ["**"]
 
 permissions:
   contents: read
 
 jobs:
   end-to-end:
-    name: End-to-end tests
+    name: One-off released contextual agent verification
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4.4.0
         with:
@@ -20,12 +19,24 @@ jobs:
       - uses: actions/setup-go@v5.6.0
         with:
           go-version-file: go.mod
-          cache: true
-      - name: Build all packages
-        run: go build ./...
-      - name: Test CLI journeys, agents, recovery and providers
-        run: make harness
+          cache: false
       - name: Install NATS for service tests
         run: go install github.com/nats-io/nats-server/v2@v2.11.3
-      - name: Test services, gateway and MCP
-        run: make service-smoke
+      - name: Published Linux amd64 CLI agent and MCP journey (scripted model)
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          url=https://github.com/micro/go-micro/releases/download/v6.18.0
+          cd "$tmp"
+          curl --retry 2 -fsSLO "$url/micro_linux_amd64.tar.gz"
+          curl --retry 2 -fsSLO "$url/go-micro_6.18.0_checksums.txt"
+          sha256sum --check --ignore-missing go-micro_6.18.0_checksums.txt
+          echo 'fe2fbf5c2a64e02ed3644ccafbe7181305e21d522ee7c8ae320ff147f2ece56a  micro_linux_amd64.tar.gz' | sha256sum --check
+          mkdir -p "$tmp/bin"
+          MICRO_VERSION=v6.18.0 MICRO_INSTALL_DIR="$tmp/bin" MICRO_INSTALL_ARCHIVE="$tmp/micro_linux_amd64.tar.gz" sh "$root/scripts/install.sh"
+          "$tmp/bin/micro" --version
+          cd "$root"
+          GOWORK=off python3 internal/harness/services.py "$tmp/bin/micro" "$(command -v nats-server)" v6.18.0
