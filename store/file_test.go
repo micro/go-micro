@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -338,6 +339,63 @@ func TestStorePaginationBoundsAndFilterOrder(t *testing.T) {
 			}
 			if len(recs) != 2 || recs[0].Key != "b1" || recs[1].Key != "b2" {
 				t.Fatalf("Read(prefix=b, offset=1, limit=2) = %+v, want [b1 b2]", recs)
+			}
+
+			// Suffix filter must run before pagination on both List and Read.
+			for i := 0; i < 3; i++ {
+				if err := s.Write(&Record{Key: fmt.Sprintf("z%d_sfx", i), Value: []byte("v")}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err = s.List(ListSuffix("_sfx"), ListOffset(1), ListLimit(2))
+			if err != nil {
+				t.Fatalf("List(suffix=_sfx, offset=1, limit=2): %v", err)
+			}
+			want = []string{"z1_sfx", "z2_sfx"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("List(suffix=_sfx, offset=1, limit=2) = %v, want %v", got, want)
+			}
+
+			recs, err = s.Read("_sfx", ReadSuffix(), ReadOffset(1), ReadLimit(2))
+			if err != nil {
+				t.Fatalf("Read(suffix=_sfx, offset=1, limit=2): %v", err)
+			}
+			if len(recs) != 2 || recs[0].Key != "z1_sfx" || recs[1].Key != "z2_sfx" {
+				t.Fatalf("Read(suffix=_sfx, offset=1, limit=2) = %+v, want [z1_sfx z2_sfx]", recs)
+			}
+
+			// Large uint limit/offset values must not overflow offset+limit or panic.
+			got, err = s.List(ListPrefix("b"), ListOffset(1), ListLimit(math.MaxUint))
+			if err != nil {
+				t.Fatalf("List(offset=1, limit=MaxUint): %v", err)
+			}
+			want = []string{"b1", "b2"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("List(offset=1, limit=MaxUint) = %v, want %v", got, want)
+			}
+
+			recs, err = s.Read("_sfx", ReadSuffix(), ReadOffset(1), ReadLimit(math.MaxUint))
+			if err != nil {
+				t.Fatalf("Read(suffix=_sfx, offset=1, limit=MaxUint): %v", err)
+			}
+			if len(recs) != 2 || recs[0].Key != "z1_sfx" || recs[1].Key != "z2_sfx" {
+				t.Fatalf("Read(suffix=_sfx, offset=1, limit=MaxUint) = %+v, want [z1_sfx z2_sfx]", recs)
+			}
+
+			got, err = s.List(ListPrefix("b"), ListOffset(math.MaxUint), ListLimit(1))
+			if err != nil {
+				t.Fatalf("List(offset=MaxUint, limit=1): %v", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("List(offset=MaxUint, limit=1) = %v, want empty", got)
+			}
+
+			got, err = s.List(ListPrefix("b"), ListOffset(math.MaxUint), ListLimit(math.MaxUint))
+			if err != nil {
+				t.Fatalf("List(offset=MaxUint, limit=MaxUint): %v", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("List(offset=MaxUint, limit=MaxUint) = %v, want empty", got)
 			}
 		})
 	}
