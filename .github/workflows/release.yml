@@ -1,52 +1,145 @@
-name: goreleaser
+name: Candidate archive diagnostic (no publication)
 
 on:
   push:
-    tags:
-      - 'v*.*.*'
+    branches: ["codex/5096-candidate-archive-probe-4e8d252"]
 
 permissions:
-  contents: write
-  id-token: write
-  packages: write
-  attestations: write
+  contents: read
+
 jobs:
   goreleaser:
+    name: One-off candidate archive verification (no publication)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      -
-        name: Checkout
-        uses: actions/checkout@v4.4.0
+      - uses: actions/checkout@v4.4.0
         with:
+          ref: 4e8d252971a3398ea7877f27adcc90dfda4210e3
           fetch-depth: 0
           persist-credentials: false
-      -
-        name: Set up Go
-        uses: actions/setup-go@v5.6.0
+      - uses: actions/setup-go@v5.6.0
         with:
           go-version-file: go.mod
-      -
-        name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3.12.0
-      -
-        name: Login to Docker Hub
-        uses: docker/login-action@v3.7.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-      -
-        name: Login to GitHub Container Registry
-        uses: docker/login-action@v3.7.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      -
-        name: Run GoReleaser
+          cache: true
+      - name: Create local-only candidate tag
+        run: |
+          set -eux
+          test "$(git rev-parse HEAD)" = "4e8d252971a3398ea7877f27adcc90dfda4210e3"
+          test -z "$(git status --porcelain)"
+          git tag v6.19.0
+      - name: Build release archives without publishing
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --clean
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          args: release --clean --skip=publish
+      - name: Verify archive, install and exact module requirements
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          tmp=$(mktemp -d)
+          server_pid=""
+          cleanup() {
+            if [[ -n "$server_pid" ]]; then
+              kill -INT "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            fi
+            if [[ -f "$tmp/server.log" ]]; then
+              tail -n 100 "$tmp/server.log"
+            fi
+            rm -rf "$tmp"
+          }
+          trap cleanup EXIT
+          go version
+          uname -sm
+          ls -lh dist/*.{tar.gz,zip,txt}
+          (cd dist && sha256sum -c *_checksums.txt)
+          mkdir -p "$tmp/bin" "$tmp/project" "$tmp/probe" "$tmp/source" "$tmp/proxy/go-micro.dev/v6/@v"
+          MICRO_VERSION=v6.19.0 MICRO_INSTALL_DIR="$tmp/bin" MICRO_INSTALL_ARCHIVE="$root/dist/micro_linux_amd64.tar.gz" sh scripts/install.sh
+          "$tmp/bin/micro" --version
+          go version -m "$tmp/bin/micro"
+          # Supply the UNPUBLISHED candidate via a local module proxy fixture,
+          # from exactly the candidate commit. No replace directive or public tag.
+          git archive HEAD | tar -x -C "$tmp/source"
+          cat > "$tmp/proxy.go" <<'GO'
+          package main
+          import (
+              "os"
+              "golang.org/x/mod/module"
+              "golang.org/x/mod/zip"
+          )
+          func main() {
+              f, err := os.Create(os.Args[2])
+              if err != nil { panic(err) }
+              if err := zip.CreateFromDir(f, module.Version{Path:"go-micro.dev/v6", Version:"v6.19.0"}, os.Args[1]); err != nil { panic(err) }
+              if err := f.Close(); err != nil { panic(err) }
+          }
+          GO
+          proxy="$tmp/proxy/go-micro.dev/v6/@v"
+          go run "$tmp/proxy.go" "$tmp/source" "$proxy/v6.19.0.zip"
+          cp "$tmp/source/go.mod" "$proxy/v6.19.0.mod"
+          printf '{"Version":"v6.19.0","Time":"2026-12-17T00:00:00Z"}\n' > "$proxy/v6.19.0.info"
+          printf 'v6.19.0\n' > "$proxy/list"
+          export GOWORK=off
+          export GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)"
+          export GOPROXY="file://$tmp/proxy,https://proxy.golang.org" GONOSUMDB=go-micro.dev/v6
+          export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+          unset MICRO_NEW_GO_MICRO_REPLACE MICRO_NEW_PROMPT
+          mkdir -p "$HOME" "$XDG_CONFIG_HOME"
+          export PATH="$tmp/bin:$PATH"
+          export REAL_GO="$(command -v go)"
+          cat > "$tmp/probe/go" <<'SH'
+          #!/bin/sh
+          if [ "$1" = mod ] && [ "$2" = tidy ]; then
+            cp go.mod "$INITIAL_MOD"
+          fi
+          exec "$REAL_GO" "$@"
+          SH
+          chmod +x "$tmp/probe/go"
+          cd "$tmp/project"
+          for project in hello weather helloapp; do
+            export INITIAL_MOD="$tmp/$project.initial.mod"
+            case "$project" in
+              hello) set -- ;;
+              weather) set -- --agent ;;
+              helloapp) set -- --type=app ;;
+            esac
+            PATH="$tmp/probe:$PATH" micro new "$project" "$@"
+            test -s "$INITIAL_MOD"
+            echo "=== $project initial module ==="
+            cat "$INITIAL_MOD"
+            grep -Eq 'go-micro\.dev/v6[[:space:]]+v6\.19\.0([[:space:]]|$)' "$INITIAL_MOD"
+            (
+              cd "$project"
+              go list -m -json go-micro.dev/v6 | tee "$tmp/$project.module.json"
+              python3 - "$tmp/$project.module.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              m = json.load(f)
+          assert m["Version"] == "v6.19.0" and not m.get("Replace"), m
+          PY
+              go build ./...
+            )
+            echo "PASS: candidate $project exact pin, local module proxy fixture, no replace, compilation"
+          done
+          cd hello
+          timeout --signal=INT --kill-after=10s 8m micro run > "$tmp/server.log" 2>&1 &
+          server_pid=$!
+          ok=false
+          for i in $(seq 1 70); do
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              echo "micro run exited before the service responded" >&2
+              exit 1
+            fi
+            if timeout 5s micro call hello Hello.Call '{"name":"Alice"}' > "$tmp/call.out" 2>&1 && grep -Fq 'Hello Alice' "$tmp/call.out"; then
+              cat "$tmp/call.out"
+              ok=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ok" = true
+          echo "PASS: candidate installed CLI, real separate-process service RPC; unpublished module proxy fixture"
