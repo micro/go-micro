@@ -3,6 +3,7 @@ package chat
 import (
 	"errors"
 	"io"
+	"syscall"
 	"testing"
 	"time"
 
@@ -73,7 +74,6 @@ func TestChatTerminalCloseDuringInput(t *testing.T) {
 	}
 }
 
-
 // The Windows/non-pollable fallback must unblock the readline worker even
 // when its underlying input has not returned. Release the fixture input after
 // shutdown so the fallback's own reader goroutine can also exit.
@@ -107,5 +107,32 @@ func TestChatTerminalCloseFallback(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("fallback read did not terminate")
+	}
+}
+
+func TestRetryTerminalInterrupt(t *testing.T) {
+	attempts := 0
+	if err := retryTerminalInterrupt(func() error {
+		attempts++
+		if attempts < 3 {
+			return syscall.EINTR
+		}
+		return nil
+	}); err != nil || attempts != 3 {
+		t.Fatalf("retry: attempts=%d err=%v", attempts, err)
+	}
+	attempts = 0
+	if err := retryTerminalInterrupt(func() error {
+		attempts++
+		return syscall.EINTR
+	}); !errors.Is(err, syscall.EINTR) || attempts != 5 {
+		t.Fatalf("bounded retry: attempts=%d err=%v", attempts, err)
+	}
+	attempts = 0
+	if err := retryTerminalInterrupt(func() error {
+		attempts++
+		return io.ErrClosedPipe
+	}); !errors.Is(err, io.ErrClosedPipe) || attempts != 1 {
+		t.Fatalf("non-interrupt error: attempts=%d err=%v", attempts, err)
 	}
 }
