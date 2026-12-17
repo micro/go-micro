@@ -109,7 +109,7 @@ func TestMemoryLoaderRejectsInvalidWatchedChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{"a": "1", "b": "4"} {
-		v, err := l.Get(key)
+		v, err := m.Get(key)
 		if err != nil {
 			t.Fatal(err)
 		}
