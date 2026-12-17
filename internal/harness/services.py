@@ -208,9 +208,46 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
             stdio.wait()
     print("PASS: independent stdio MCP client; clean protocol output", flush=True)
 
+    # Isolated release diagnostic using the official external MCP Python SDK.
+    import asyncio
+    import httpx
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+    from mcp.client.streamable_http import streamable_http_client
+
+    async def check_session(read, write):
+        async with ClientSession(read, write) as session:
+            init = await session.initialize()
+            assert init.serverInfo.name, init
+            listed = await session.list_tools()
+            assert [tool.name for tool in listed.tools] == ["notes.Notes.List"], listed
+            response = await session.call_tool("notes.Notes.List", {})
+            assert not response.isError and "Review the release" in response.model_dump_json(), response
+
+    async def external_client():
+        async with httpx.AsyncClient(headers={"Authorization": "Bearer local-test-token"}, timeout=10.0) as http:
+            async with streamable_http_client(url, http_client=http) as (read, write, _):
+                await check_session(read, write)
+        print("PASS: official MCP SDK authenticated Streamable HTTP initialize/list/call", flush=True)
+        params = StdioServerParameters(command=MICRO, args=["mcp", "serve", "--tool", "notes.Notes.List"], env=env, cwd=work)
+        async with stdio_client(params) as (read, write):
+            await check_session(read, write)
+        print("PASS: official MCP SDK stdio initialize/list/call and context shutdown", flush=True)
+
+    asyncio.run(asyncio.wait_for(external_client(), timeout=60))
+
+
     occupied = subprocess.run([MICRO, "gateway", "--address", "127.0.0.1:0", "--mcp-address", f"127.0.0.1:{reg}"], env=env, cwd=work, capture_output=True, text=True, timeout=10)
     assert occupied.returncode != 0 and "address already in use" in occupied.stderr + occupied.stdout, (occupied.stdout, occupied.stderr)
     print("PASS: occupied MCP listener fails promptly instead of leaving a partial gateway", flush=True)
+    gateway.send_signal(signal.SIGINT)
+    gateway.wait(timeout=10)
+    for number in (api, mcp):
+        with socket.socket() as sock:
+            sock.settimeout(1)
+            assert sock.connect_ex(("127.0.0.1", number)) != 0, number
+    print("PASS: gateway SIGINT exits and both listeners close", flush=True)
+
 
     model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
     stack.callback(model.server_close)
