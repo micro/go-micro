@@ -294,8 +294,15 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
 
     if not VERSION:
         env["MICRO_NEW_GO_MICRO_REPLACE"] = str(ROOT)
+    if VERSION:
+        assert "MICRO_NEW_GO_MICRO_REPLACE" not in env
+    if True:  # isolated diagnostic: exercise scaffold with the published CLI too
         subprocess.run([MICRO, "new", "weather", "--agent"], cwd=work, env=env, check=True, timeout=120)
         source = work / "weather" / "main.go"
+        if VERSION:
+            mod = json.loads(subprocess.check_output(["go", "list", "-m", "-json", "go-micro.dev/v6"], cwd=source.parent, env=env, text=True, timeout=60))
+            assert mod["Version"] == VERSION and "Replace" not in mod, mod
+            print(f"PASS: released agent scaffold resolves {VERSION} without replace", flush=True)
         # Enable NATS for this test environment; the generated default uses mDNS.
         source.write_text(source.read_text().replace('"go-micro.dev/v6"', '"go-micro.dev/v6"\n _ "go-micro.dev/v6/cmd/defaults"'))
         env["MICRO_SERVER_ADDRESS"] = "127.0.0.1:0"
@@ -354,6 +361,7 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
         assert optional.returncode == 0, optional.returncode
         print("PASS: hot reload updates RPC; explicit --gateway serves HTTP and stops cleanly", flush=True)
 
+    if not VERSION:
         # The app owns port 8080; release the deliberate conflict used above.
         occupied_gateway.close()
         subprocess.run([MICRO, "new", "helloapp", "--type=app"], cwd=work, env=env, check=True, timeout=120)
