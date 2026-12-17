@@ -247,11 +247,20 @@ func (b *SSEBroadcaster) Handler() http.HandlerFunc {
 		}
 
 		// Register client
-		b.register <- client
+		select {
+		case b.register <- client:
+		case <-b.stopCh:
+			return
+		case <-r.Context().Done():
+			return
+		}
 
 		// Ensure cleanup on disconnect
 		defer func() {
-			b.unregister <- client
+			select {
+			case b.unregister <- client:
+			case <-b.stopCh:
+			}
 		}()
 
 		// Send initial connection event

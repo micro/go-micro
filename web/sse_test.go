@@ -135,3 +135,49 @@ func TestSSEBroadcaster_ClientCount(t *testing.T) {
 		t.Errorf("Expected 0 clients after disconnect, got %d", count)
 	}
 }
+
+func TestSSEBroadcaster_StopDoesNotDeadlockHandler(t *testing.T) {
+	b := NewSSEBroadcaster()
+	if err := b.Start(); err != nil {
+		t.Fatalf("Failed to start broadcaster: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	rec := httptest.NewRecorder()
+	handlerDone := make(chan struct{})
+	go func() {
+		defer close(handlerDone)
+		b.Handler()(rec, req)
+	}()
+
+	// Wait until the client is registered.
+	deadline := time.Now().Add(2 * time.Second)
+	for b.ClientCount() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if b.ClientCount() != 1 {
+		t.Fatalf("client did not register, count=%d", b.ClientCount())
+	}
+
+	// Stop closes client.send and exits b.run(); the handler must exit without
+	// blocking on b.unregister.
+	b.Stop()
+	select {
+	case <-handlerDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("connected SSE handler deadlocked after Stop")
+	}
+
+	// A new connection arriving after Stop must also return instead of blocking
+	// on b.register.
+	postDone := make(chan struct{})
+	go func() {
+		defer close(postDone)
+		b.Handler()(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/events", nil))
+	}()
+	select {
+	case <-postDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("post-Stop SSE handler deadlocked on register")
+	}
+}
