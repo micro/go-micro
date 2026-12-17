@@ -15,9 +15,9 @@ func testChatTerminal(t *testing.T) *chatTerminal {
 	t.Cleanup(func() { _ = w.Close() })
 	terminal, err := newChatTerminalWithInput(&readline.Config{
 		Prompt: "> ", Stdout: io.Discard, Stderr: io.Discard,
-		FuncIsTerminal: func() bool { return false },
-		FuncMakeRaw: func() error { return nil },
-		FuncExitRaw: func() error { return nil },
+		FuncIsTerminal:     func() bool { return false },
+		FuncMakeRaw:        func() error { return nil },
+		FuncExitRaw:        func() error { return nil },
 		FuncOnWidthChanged: func(func()) {},
 	}, r, func() { _ = r.Close() })
 	if err != nil {

@@ -55,6 +55,13 @@ func newChatTerminal(cfg *readline.Config) (*chatTerminal, error) {
 }
 
 func newChatTerminalWithInput(cfg *readline.Config, reader io.ReadCloser, cancel func()) (*chatTerminal, error) {
+	// Conversation history belongs to the chat store; readline must not own
+	// a separate history file because its operation is stopped by input EOF.
+	if cfg.HistoryFile != "" {
+		cancel()
+		_ = reader.Close()
+		return nil, errors.New("chat terminal uses in-memory readline history")
+	}
 	input := &terminalInput{ReadCloser: reader, started: make(chan struct{})}
 	cfg.Stdin = input
 	instance, err := readline.NewEx(cfg)
@@ -99,7 +106,10 @@ func (t *chatTerminal) Close() error {
 		}
 		t.readMu.Lock()
 		defer t.readMu.Unlock()
-		t.closeErr = errors.Join(t.Instance.Close(), t.input.Close())
+		// The operation has no history file. Let input EOF terminate it,
+		// rather than Instance.Close injecting another EOF into its one-slot
+		// error channel and potentially blocking the operation's own EOF send.
+		t.closeErr = errors.Join(t.Terminal.Close(), t.input.Close())
 	})
 	return t.closeErr
 }
