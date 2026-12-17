@@ -14,7 +14,7 @@ import (
 	"go-micro.dev/v6/store"
 )
 
-func (s *session) interactive(ctx context.Context) error {
+func (s *session) interactive(ctx context.Context) (result error) {
 	if !readline.IsTerminal(int(os.Stdin.Fd())) {
 		scanner := bufio.NewScanner(os.Stdin)
 		scanner.Buffer(make([]byte, 4096), 1024*1024)
@@ -41,7 +41,7 @@ func (s *session) interactive(ctx context.Context) error {
 	s.interactiveUI = true
 	defer func() { s.interactiveUI = false }()
 	s.stream = true
-	terminal, err := readline.NewEx(&readline.Config{
+	terminal, err := newChatTerminal(&readline.Config{
 		Prompt: terminalText(s.agentName()) + " > ",
 		AutoComplete: readline.NewPrefixCompleter(
 			readline.PcItem("/login"), readline.PcItem("/agents"), readline.PcItem("/agent"), readline.PcItem("/schedule"), readline.PcItem("/schedules"), readline.PcItem("/unschedule"), readline.PcItem("/compact"), readline.PcItem("/search"), readline.PcItem("/background"), readline.PcItem("/tasks"), readline.PcItem("/task"), readline.PcItem("/cancel"), readline.PcItem("/paste"), readline.PcItem("/steer"), readline.PcItem("/queue"), readline.PcItem("/history"), readline.PcItem("/skills"), readline.PcItem("/model"), readline.PcItem("/models"), readline.PcItem("/provider"),
@@ -52,7 +52,11 @@ func (s *session) interactive(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer terminal.Close()
+	defer func() {
+		if err := terminal.Close(); err != nil {
+			result = errors.Join(result, err)
+		}
+	}()
 	s.display = &chatDisplay{terminal: terminal, name: terminalText(s.agentName())}
 	defer func() { s.display = nil }()
 	s.output = terminal.Stdout()
