@@ -212,6 +212,14 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
     assert occupied.returncode != 0 and "address already in use" in occupied.stderr + occupied.stdout, (occupied.stdout, occupied.stderr)
     print("PASS: occupied MCP listener fails promptly instead of leaving a partial gateway", flush=True)
 
+    gateway.send_signal(signal.SIGINT)
+    gateway.wait(timeout=10)
+    for number in (api, mcp):
+        with socket.socket() as sock:
+            sock.settimeout(1)
+            assert sock.connect_ex(("127.0.0.1", number)) != 0, number
+    print("PASS: gateway SIGINT exits and both listeners close", flush=True)
+
     model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
     stack.callback(model.server_close)
     stack.callback(model.shutdown)
