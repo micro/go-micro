@@ -187,18 +187,22 @@ func (m *fileStore) list(fd *fileHandle, limit, offset uint) []string {
 
 	copy(allKeys, allItems)
 
-	if limit != 0 || offset != 0 {
-		sort.Slice(allKeys, func(i, j int) bool { return allKeys[i] < allKeys[j] })
-		min := func(i, j uint) uint {
-			if i < j {
-				return i
-			}
-			return j
-		}
-		return allKeys[offset:min(limit, uint(len(allKeys)))]
-	}
+	return paginateKeys(allKeys, limit, offset)
+}
 
-	return allKeys
+func paginateKeys(keys []string, limit, offset uint) []string {
+	if limit == 0 && offset == 0 {
+		return keys
+	}
+	sort.Strings(keys)
+	n := uint(len(keys))
+	if offset >= n {
+		return []string{}
+	}
+	if limit == 0 || limit > n-offset {
+		return keys[offset:]
+	}
+	return keys[offset : offset+limit]
 }
 
 func (m *fileStore) get(fd *fileHandle, k string) (*Record, error) {
@@ -320,8 +324,8 @@ func (m *fileStore) Read(key string, opts ...ReadOption) ([]*Record, error) {
 	// Handle Prefix / suffix
 	// TODO: do range scan here rather than listing all keys
 	if readOpts.Prefix || readOpts.Suffix {
-		// list the keys
-		k := m.list(fd, readOpts.Limit, readOpts.Offset)
+		// list all keys first so prefix/suffix filtering runs before pagination
+		k := m.list(fd, 0, 0)
 
 		// check for prefix and suffix
 		for _, v := range k {
@@ -333,6 +337,7 @@ func (m *fileStore) Read(key string, opts ...ReadOption) ([]*Record, error) {
 			}
 			keys = append(keys, v)
 		}
+		keys = paginateKeys(keys, readOpts.Limit, readOpts.Offset)
 	} else {
 		keys = []string{key}
 	}
@@ -403,7 +408,7 @@ func (m *fileStore) List(opts ...ListOption) ([]string, error) {
 	}
 
 	// TODO apply prefix/suffix in range query
-	allKeys := m.list(fd, listOptions.Limit, listOptions.Offset)
+	allKeys := m.list(fd, 0, 0)
 
 	if len(listOptions.Prefix) > 0 {
 		var prefixKeys []string
@@ -425,7 +430,7 @@ func (m *fileStore) List(opts ...ListOption) ([]string, error) {
 		allKeys = suffixKeys
 	}
 
-	return allKeys, nil
+	return paginateKeys(allKeys, listOptions.Limit, listOptions.Offset), nil
 }
 
 func (m *fileStore) String() string {
