@@ -15,7 +15,7 @@ func decode(r io.Reader) (uint8, []byte, error) {
 	header := make([]byte, 5)
 
 	// read the header
-	if _, err := r.Read(header); err != nil {
+	if _, err := io.ReadFull(r, header); err != nil {
 		return uint8(0), nil, err
 	}
 
@@ -40,7 +40,7 @@ func decode(r io.Reader) (uint8, []byte, error) {
 
 	msg := make([]byte, int(length))
 
-	if _, err := r.Read(msg); err != nil {
+	if _, err := io.ReadFull(r, msg); err != nil {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
