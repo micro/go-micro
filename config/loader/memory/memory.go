@@ -149,9 +149,12 @@ func (m *memory) reload() error {
 	}
 
 	// set values
-	if vals, err := m.opts.Reader.Values(set); err != nil {
-		m.vals = vals
+	vals, err := m.opts.Reader.Values(set)
+	if err != nil {
+		m.Unlock()
+		return err
 	}
+	m.vals = vals
 	m.snap = &loader.Snapshot{
 		ChangeSet: set,
 		Version:   genVer(),
