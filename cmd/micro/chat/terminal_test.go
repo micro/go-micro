@@ -72,3 +72,40 @@ func TestChatTerminalCloseDuringInput(t *testing.T) {
 		t.Fatal("read did not terminate")
 	}
 }
+
+
+// The Windows/non-pollable fallback must unblock the readline worker even
+// when its underlying input has not returned. Release the fixture input after
+// shutdown so the fallback's own reader goroutine can also exit.
+func TestChatTerminalCloseFallback(t *testing.T) {
+	r, w := io.Pipe()
+	defer r.Close()
+	defer w.Close()
+	reader := readline.NewCancelableStdin(r)
+	terminal, err := newChatTerminalWithInput(&readline.Config{
+		Prompt: "> ", Stdout: io.Discard, Stderr: io.Discard,
+		FuncIsTerminal:     func() bool { return false },
+		FuncMakeRaw:        func() error { return nil },
+		FuncExitRaw:        func() error { return nil },
+		FuncOnWidthChanged: func(func()) {},
+	}, reader, func() { _ = reader.Close() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := terminal.Readline(); done <- err }()
+	select {
+	case <-terminal.input.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("terminal did not begin reading")
+	}
+	closeChatTerminal(t, terminal)
+	select {
+	case err := <-done:
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("read error: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("fallback read did not terminate")
+	}
+}
