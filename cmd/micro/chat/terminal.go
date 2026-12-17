@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/chzyer/readline"
 	"github.com/muesli/cancelreader"
@@ -36,14 +37,39 @@ type chatTerminal struct {
 	closing   atomic.Bool
 	closeOnce sync.Once
 	closeErr  error
+	restore   func() error
 }
 
-func newChatTerminal(cfg *readline.Config) (*chatTerminal, error) {
+func newChatTerminal(cfg *readline.Config) (terminal *chatTerminal, err error) {
+	// Keep an independent snapshot for final shutdown. Readline ignores errors
+	// from its per-read raw-mode restoration, including interrupted ioctls.
+	// Do not override custom raw-mode hooks supplied by a caller.
+	if cfg.FuncMakeRaw == nil && cfg.FuncExitRaw == nil && readline.IsTerminal(readline.GetStdin()) {
+		fd := readline.GetStdin()
+		var state *readline.State
+		if err := retryTerminalInterrupt(func() error {
+			var err error
+			state, err = readline.GetState(fd)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		raw := new(readline.RawMode)
+		cfg.FuncMakeRaw = func() error { return retryTerminalInterrupt(raw.Enter) }
+		cfg.FuncExitRaw = func() error { return retryTerminalInterrupt(raw.Exit) }
+		defer func() {
+			if terminal != nil {
+				terminal.restore = func() error {
+					return retryTerminalInterrupt(func() error { return readline.Restore(fd, state) })
+				}
+			}
+		}()
+	}
 	// Use a pollable reader on Unix, so cancellation does not leave a goroutine
 	// blocked on stdin. Preserve readline's console input behavior on Windows
 	// and on platforms where the pollable reader is unavailable.
 	switch runtime.GOOS {
-	case "linux", "darwin", "freebsd", "netbsd", "openbsd", "dragonfly", "solaris":
+	case "linux", "darwin", "freebsd", "netbsd", "openbsd", "dragonfly":
 		if f, ok := readline.Stdin.(*os.File); ok {
 			if reader, err := cancelreader.NewReader(f); err == nil {
 				return newChatTerminalWithInput(cfg, reader, func() { reader.Cancel() })
@@ -52,6 +78,18 @@ func newChatTerminal(cfg *readline.Config) (*chatTerminal, error) {
 	}
 	reader := readline.NewCancelableStdin(readline.Stdin)
 	return newChatTerminalWithInput(cfg, reader, func() { _ = reader.Close() })
+}
+
+// Bound retries if a terminal ioctl is interrupted by a signal.
+func retryTerminalInterrupt(fn func() error) error {
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		err = fn()
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
+	return err
 }
 
 func newChatTerminalWithInput(cfg *readline.Config, reader io.ReadCloser, cancel func()) (*chatTerminal, error) {
@@ -110,6 +148,9 @@ func (t *chatTerminal) Close() error {
 		// rather than Instance.Close injecting another EOF into its one-slot
 		// error channel and potentially blocking the operation's own EOF send.
 		t.closeErr = errors.Join(t.Terminal.Close(), t.input.Close())
+		if t.restore != nil {
+			t.closeErr = errors.Join(t.closeErr, t.restore())
+		}
 	})
 	return t.closeErr
 }

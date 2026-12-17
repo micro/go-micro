@@ -2,7 +2,6 @@ package chat
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -28,7 +27,7 @@ func TestInteractiveTerminalCancellationPTY(t *testing.T) {
 		}
 		s := &session{state: store.NewMemoryStore(), id: "pty-test", project: t.TempDir()}
 		defer s.state.Close()
-		if err := s.interactive(ctx); !errors.Is(err, context.Canceled) {
+		if err := s.interactive(ctx); err != context.Canceled {
 			t.Fatalf("interactive cancellation: %v", err)
 		}
 		return
@@ -93,7 +92,8 @@ for mode in ("early", "active", "partial"):
             time.sleep(0.01)
         drain()
         assert p.returncode == 0, "child failed: %s" % p.returncode
-        assert termios.tcgetattr(slave) == before, "terminal settings were not restored"
+        after = termios.tcgetattr(slave)
+        assert after == before, (mode, "terminal settings were not restored", before, after)
         print(mode + " PTY cancellation passed")
     except Exception:
         print(output.decode(errors="replace"), file=sys.stderr)

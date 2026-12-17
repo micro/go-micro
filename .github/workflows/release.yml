@@ -27,7 +27,7 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           python3 --version
-          go test -v -race ./cmd/micro/chat -run 'Test(InteractiveTerminalCancellationPTY|ChatTerminalClose)' -count=10 -timeout=5m
+          go test -v -race ./cmd/micro/chat -run 'Test(InteractiveTerminalCancellationPTY|ChatTerminalClose)' -count=25 -timeout=5m
       - name: Native Windows input fixtures
         if: runner.os == 'Windows'
         run: go test -v ./cmd/micro/chat -run TestChatTerminalClose -count=100 -timeout=5m
