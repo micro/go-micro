@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chzyer/readline"
 	"go-micro.dev/v6/model"
 	"go-micro.dev/v6/store"
 )
@@ -59,7 +58,7 @@ func (s *session) selectModel(name string) error {
 	return s.saveModel(next, s.apiKey)
 }
 
-func choose(terminal *readline.Instance, title string, choices []string, current string) (string, error) {
+func choose(terminal *chatTerminal, title string, choices []string, current string) (string, error) {
 	fmt.Fprintf(terminal.Stdout(), "%s (current: %s)\n", title, current)
 	for i, name := range choices {
 		fmt.Fprintf(terminal.Stdout(), "  %d. %s\n", i+1, name)
@@ -82,7 +81,7 @@ func choose(terminal *readline.Instance, title string, choices []string, current
 	}
 }
 
-func (s *session) modelCommand(ctx context.Context, terminal *readline.Instance, line string) error {
+func (s *session) modelCommand(ctx context.Context, terminal *chatTerminal, line string) error {
 	if len(s.agents) > 0 {
 		for name, info := range s.agents {
 			provider, selected := info.Provider, info.Model

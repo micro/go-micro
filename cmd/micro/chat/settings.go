@@ -71,7 +71,7 @@ func (s *session) configure(c *cli.Context) error {
 		apiKey = saved.APIKey
 	}
 	if apiKey == "" && provider != "ollama" && interactive {
-		terminal, err := readline.NewEx(&readline.Config{Prompt: "", HistoryLimit: -1})
+		terminal, err := newChatTerminal(&readline.Config{Prompt: "", HistoryLimit: -1})
 		if err != nil {
 			return err
 		}
@@ -118,7 +118,7 @@ func configuredProviders() []string {
 }
 
 func setupProvider() (string, error) {
-	terminal, err := readline.NewEx(&readline.Config{Prompt: "Provider: ", HistoryLimit: -1})
+	terminal, err := newChatTerminal(&readline.Config{Prompt: "Provider: ", HistoryLimit: -1})
 	if err != nil {
 		return "", err
 	}
