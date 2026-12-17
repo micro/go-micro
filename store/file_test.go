@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -246,5 +247,156 @@ func fileTest(s Store, t *testing.T) {
 		if len(results) != 5 {
 			t.Fatal("Expected 5 results, got ", len(results))
 		}
+	}
+}
+
+func TestStorePaginationBoundsAndFilterOrder(t *testing.T) {
+	stores := []struct {
+		name string
+		new  func(t *testing.T) Store
+	}{
+		{
+			name: "file",
+			new: func(t *testing.T) Store {
+				return newTestFileStore(t)
+			},
+		},
+		{
+			name: "memory",
+			new: func(t *testing.T) Store {
+				return NewMemoryStore()
+			},
+		},
+	}
+
+	for _, tc := range stores {
+		t.Run(tc.name, func(t *testing.T) {
+			s := tc.new(t)
+			for i := 0; i < 10; i++ {
+				if err := s.Write(&Record{Key: fmt.Sprintf("a%d", i), Value: []byte("v")}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := 0; i < 3; i++ {
+				if err := s.Write(&Record{Key: fmt.Sprintf("b%d", i), Value: []byte("v")}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Offset > limit must not panic and must return [offset : offset+limit].
+			got, err := s.List(ListPrefix("a"), ListOffset(5), ListLimit(3))
+			if err != nil {
+				t.Fatalf("List(offset=5, limit=3): %v", err)
+			}
+			want := []string{"a5", "a6", "a7"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("List(offset=5, limit=3) = %v, want %v", got, want)
+			}
+
+			// Offset == limit must not return empty slice.
+			got, err = s.List(ListPrefix("a"), ListOffset(5), ListLimit(5))
+			if err != nil {
+				t.Fatalf("List(offset=5, limit=5): %v", err)
+			}
+			want = []string{"a5", "a6", "a7", "a8", "a9"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("List(offset=5, limit=5) = %v, want %v", got, want)
+			}
+
+			// Offset without limit returns remaining keys from offset.
+			got, err = s.List(ListPrefix("a"), ListOffset(7))
+			if err != nil {
+				t.Fatalf("List(offset=7): %v", err)
+			}
+			want = []string{"a7", "a8", "a9"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("List(offset=7) = %v, want %v", got, want)
+			}
+
+			// Offset past end returns empty slice without panicking.
+			got, err = s.List(ListPrefix("a"), ListOffset(20), ListLimit(5))
+			if err != nil {
+				t.Fatalf("List(offset=20): %v", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("List(offset=20) = %v, want empty", got)
+			}
+
+			// Prefix filter must run before limit/offset so later prefixes are reachable.
+			got, err = s.List(ListPrefix("b"), ListLimit(2))
+			if err != nil {
+				t.Fatalf("List(prefix=b, limit=2): %v", err)
+			}
+			want = []string{"b0", "b1"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("List(prefix=b, limit=2) = %v, want %v", got, want)
+			}
+
+			// Same for Read with ReadPrefix + ReadOffset + ReadLimit.
+			recs, err := s.Read("b", ReadPrefix(), ReadOffset(1), ReadLimit(2))
+			if err != nil {
+				t.Fatalf("Read(prefix=b, offset=1, limit=2): %v", err)
+			}
+			if len(recs) != 2 || recs[0].Key != "b1" || recs[1].Key != "b2" {
+				t.Fatalf("Read(prefix=b, offset=1, limit=2) = %+v, want [b1 b2]", recs)
+			}
+
+			// Suffix filter must run before pagination on both List and Read.
+			for i := 0; i < 3; i++ {
+				if err := s.Write(&Record{Key: fmt.Sprintf("z%d_sfx", i), Value: []byte("v")}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err = s.List(ListSuffix("_sfx"), ListOffset(1), ListLimit(2))
+			if err != nil {
+				t.Fatalf("List(suffix=_sfx, offset=1, limit=2): %v", err)
+			}
+			want = []string{"z1_sfx", "z2_sfx"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("List(suffix=_sfx, offset=1, limit=2) = %v, want %v", got, want)
+			}
+
+			recs, err = s.Read("_sfx", ReadSuffix(), ReadOffset(1), ReadLimit(2))
+			if err != nil {
+				t.Fatalf("Read(suffix=_sfx, offset=1, limit=2): %v", err)
+			}
+			if len(recs) != 2 || recs[0].Key != "z1_sfx" || recs[1].Key != "z2_sfx" {
+				t.Fatalf("Read(suffix=_sfx, offset=1, limit=2) = %+v, want [z1_sfx z2_sfx]", recs)
+			}
+
+			// Large uint limit/offset values must not overflow offset+limit or panic.
+			got, err = s.List(ListPrefix("b"), ListOffset(1), ListLimit(math.MaxUint))
+			if err != nil {
+				t.Fatalf("List(offset=1, limit=MaxUint): %v", err)
+			}
+			want = []string{"b1", "b2"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("List(offset=1, limit=MaxUint) = %v, want %v", got, want)
+			}
+
+			recs, err = s.Read("_sfx", ReadSuffix(), ReadOffset(1), ReadLimit(math.MaxUint))
+			if err != nil {
+				t.Fatalf("Read(suffix=_sfx, offset=1, limit=MaxUint): %v", err)
+			}
+			if len(recs) != 2 || recs[0].Key != "z1_sfx" || recs[1].Key != "z2_sfx" {
+				t.Fatalf("Read(suffix=_sfx, offset=1, limit=MaxUint) = %+v, want [z1_sfx z2_sfx]", recs)
+			}
+
+			got, err = s.List(ListPrefix("b"), ListOffset(math.MaxUint), ListLimit(1))
+			if err != nil {
+				t.Fatalf("List(offset=MaxUint, limit=1): %v", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("List(offset=MaxUint, limit=1) = %v, want empty", got)
+			}
+
+			got, err = s.List(ListPrefix("b"), ListOffset(math.MaxUint), ListLimit(math.MaxUint))
+			if err != nil {
+				t.Fatalf("List(offset=MaxUint, limit=MaxUint): %v", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("List(offset=MaxUint, limit=MaxUint) = %v, want empty", got)
+			}
+		})
 	}
 }

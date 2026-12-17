@@ -2,7 +2,6 @@ package store
 
 import (
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -130,18 +129,7 @@ func (m *memoryStore) list(prefix string, limit, offset uint) []string {
 		foundKeys = append(foundKeys, strings.TrimPrefix(k, prefix+"/"))
 	}
 
-	if limit != 0 || offset != 0 {
-		sort.Slice(foundKeys, func(i, j int) bool { return foundKeys[i] < foundKeys[j] })
-		min := func(i, j uint) uint {
-			if i < j {
-				return i
-			}
-			return j
-		}
-		return foundKeys[offset:min(offset+limit, uint(len(foundKeys)))]
-	}
-
-	return foundKeys
+	return paginateKeys(foundKeys, limit, offset)
 }
 
 func (m *memoryStore) Close() error {
@@ -189,19 +177,7 @@ func (m *memoryStore) Read(key string, opts ...ReadOption) ([]*Record, error) {
 		}
 
 		// Then apply limit and offset to the filtered results
-		limit := int(readOpts.Limit)
-		offset := int(readOpts.Offset)
-
-		if offset > len(matchingKeys) {
-			offset = len(matchingKeys)
-		}
-
-		endIdx := offset + limit
-		if endIdx > len(matchingKeys) || limit == 0 {
-			endIdx = len(matchingKeys)
-		}
-
-		keys = matchingKeys[offset:endIdx]
+		keys = paginateKeys(matchingKeys, readOpts.Limit, readOpts.Offset)
 	} else {
 		keys = []string{key}
 	}
@@ -280,7 +256,7 @@ func (m *memoryStore) List(opts ...ListOption) ([]string, error) {
 	}
 
 	prefix := m.prefix(listOptions.Database, listOptions.Table)
-	keys := m.list(prefix, listOptions.Limit, listOptions.Offset)
+	keys := m.list(prefix, 0, 0)
 
 	if len(listOptions.Prefix) > 0 {
 		var prefixKeys []string
@@ -302,5 +278,5 @@ func (m *memoryStore) List(opts ...ListOption) ([]string, error) {
 		keys = suffixKeys
 	}
 
-	return keys, nil
+	return paginateKeys(keys, listOptions.Limit, listOptions.Offset), nil
 }
