@@ -16,8 +16,8 @@ type displayTestTerminal struct {
 }
 
 func (t displayTestTerminal) Stdout() io.Writer { return t.output }
-func (displayTestTerminal) SetPrompt(string)   {}
-func (displayTestTerminal) Refresh()           {}
+func (displayTestTerminal) SetPrompt(string)    {}
+func (displayTestTerminal) Refresh()            {}
 
 func TestReplyIsPrintedOnce(t *testing.T) {
 	var output bytes.Buffer
