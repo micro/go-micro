@@ -44,17 +44,19 @@ func TestInteractiveTerminalCancellationPTY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, python, "-c", interactiveCancellationProbe, binary)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("PTY cancellation: %v\n%s", err, out)
 	}
+	t.Logf("%s", out)
 }
 
 const interactiveCancellationProbe = `
 import os, pty, select, signal, subprocess, sys, termios, time
-for mode in ("early", "active"):
+for mode in ("early", "active", "partial"):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
     output = bytearray()
@@ -66,13 +68,22 @@ for mode in ("early", "active"):
         while select.select([master], [], [], 0)[0]:
             output.extend(os.read(master, 65536))
     try:
-        if mode == "active":
+        if mode != "early":
             deadline = time.monotonic() + 5
             while termios.tcgetattr(slave)[3] & termios.ICANON:
                 drain()
                 assert p.poll() is None, "child exited before reading"
                 assert time.monotonic() < deadline, "raw input did not start"
                 time.sleep(0.01)
+            if mode == "partial":
+                # Cancel with a nonempty editing buffer, not just an empty prompt.
+                os.write(master, b"xyz")
+                deadline = time.monotonic() + 5
+                while b"xyz" not in output:
+                    drain()
+                    assert p.poll() is None, "child exited while editing"
+                    assert time.monotonic() < deadline, "partial input was not displayed"
+                    time.sleep(0.01)
             p.send_signal(signal.SIGTERM)
         deadline = time.monotonic() + 8
         while p.poll() is None:
