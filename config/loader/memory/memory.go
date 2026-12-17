@@ -65,25 +65,9 @@ func (m *memory) watch(idx int, s source.Source) {
 				return err
 			}
 
-			m.Lock()
-
-			// save
-			m.sets[idx] = cs
-
-			// merge sets
-			set, err := m.opts.Reader.Merge(m.sets...)
-			if err != nil {
-				m.Unlock()
+			if err := m.applySourceChange(idx, cs); err != nil {
 				return err
 			}
-
-			// set values
-			m.vals, _ = m.opts.Reader.Values(set)
-			m.snap = &loader.Snapshot{
-				ChangeSet: set,
-				Version:   genVer(),
-			}
-			m.Unlock()
 
 			// send watch updates
 			m.update()
@@ -125,6 +109,32 @@ func (m *memory) watch(idx int, s source.Source) {
 		default:
 		}
 	}
+}
+
+// applySourceChange publishes a watched change only after merge and parsing succeed.
+func (m *memory) applySourceChange(idx int, cs *source.ChangeSet) error {
+	m.Lock()
+	defer m.Unlock()
+
+	previous := m.sets[idx]
+	m.sets[idx] = cs
+	set, err := m.opts.Reader.Merge(m.sets...)
+	if err != nil {
+		m.sets[idx] = previous
+		return err
+	}
+	vals, err := m.opts.Reader.Values(set)
+	if err != nil {
+		m.sets[idx] = previous
+		return err
+	}
+
+	m.vals = vals
+	m.snap = &loader.Snapshot{
+		ChangeSet: set,
+		Version:   genVer(),
+	}
+	return nil
 }
 
 func (m *memory) loaded() bool {
