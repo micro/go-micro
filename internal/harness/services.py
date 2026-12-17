@@ -296,7 +296,7 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
         env["MICRO_NEW_GO_MICRO_REPLACE"] = str(ROOT)
     if VERSION:
         assert "MICRO_NEW_GO_MICRO_REPLACE" not in env
-    if True:  # isolated diagnostic: exercise scaffold with the published CLI too
+    if not VERSION or VERSION == "v6.18.0":  # released --agent path
         subprocess.run([MICRO, "new", "weather", "--agent"], cwd=work, env=env, check=True, timeout=120)
         source = work / "weather" / "main.go"
         if VERSION:
