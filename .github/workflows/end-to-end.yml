@@ -2,17 +2,16 @@ name: End-to-end tests
 
 on:
   push:
-    branches: ["**"]
-  pull_request:
-    branches: ["**"]
+    branches: ["codex/5096-browser-app-probe"]
 
 permissions:
   contents: read
 
 jobs:
   end-to-end:
-    name: End-to-end tests
+    name: One-off Chromium generated app verification (current source)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4.4.0
         with:
@@ -21,11 +20,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Build all packages
-        run: go build ./...
-      - name: Test CLI journeys, agents, recovery and providers
-        run: make harness
       - name: Install NATS for service tests
         run: go install github.com/nats-io/nats-server/v2@v2.11.3
-      - name: Test services, gateway and MCP
-        run: make service-smoke
+      - name: Install browser diagnostic dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser-test"
+          "$RUNNER_TEMP/browser-test/bin/python" -m pip install 'playwright==1.56.0'
+          "$RUNNER_TEMP/browser-test/bin/python" -m playwright install --with-deps chromium
+      - name: Run existing service smoke with browser assertions
+        run: |
+          export PATH="$RUNNER_TEMP/browser-test/bin:$PATH"
+          make service-smoke

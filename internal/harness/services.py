@@ -58,6 +58,39 @@ def wait_port(number, process):
     raise TimeoutError(f"port {number}")
 
 
+def browser_app(url, configured):
+    # Real headless Chromium, using the generated page's own JS and forms.
+    from playwright.sync_api import sync_playwright, expect
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            for width, height in ((1280, 800), (390, 844)):
+                page = browser.new_page(viewport={"width": width, "height": height})
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                try:
+                    page.goto(url, wait_until="load")
+                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
+                    page.locator("#name").fill("Bob")
+                    page.get_by_role("button", name="Say hello").click()
+                    expect(page.locator("#hello output")).to_have_text("Hello Bob", timeout=15000)
+                    expect(page.locator("#hello button")).to_be_enabled()
+                    page.locator("#message").fill("Greet Alice")
+                    page.get_by_role("button", name="Send").click()
+                    if configured:
+                        expect(page.locator("#chat output")).to_have_text("Hello Alice", timeout=20000)
+                    else:
+                        expect(page.locator("#chat output")).to_contain_text("Configure a model provider", timeout=15000)
+                    expect(page.locator("#chat button")).to_be_enabled()
+                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
+                    assert not errors, errors
+                    print(f"PASS: Chromium {width}x{height}, service form and {'scripted agent' if configured else 'missing-model error'}", flush=True)
+                finally:
+                    page.close()
+        finally:
+            browser.close()
+
+
 class Model(http.server.BaseHTTPRequestHandler):
     calls = 0
     weather_calls = 0
@@ -375,6 +408,7 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
             raise AssertionError("chat accepted without a model")
         except urllib.error.HTTPError as e:
             assert e.code == 503 and "Configure a model provider" in e.read().decode()
+        browser_app(app_url, False)
         app.send_signal(signal.SIGINT)
         assert app.wait(timeout=10) == 0
         print("PASS: generated app serves HTML and real service HTTP without model; chat returns 503", flush=True)
@@ -396,6 +430,9 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
             raise AssertionError("invalid service request accepted")
         except urllib.error.HTTPError as e:
             assert e.code == 400, e.code
+        before_browser = Model.weather_calls
+        browser_app(app_url, True)
+        assert Model.weather_calls == before_browser + 2, Model.weather_calls
         app.send_signal(signal.SIGINT)
         assert app.wait(timeout=10) == 0
         print("PASS: generated app agent HTTP calls the same greeting service (scripted model); bad JSON rejected; clean shutdown", flush=True)
