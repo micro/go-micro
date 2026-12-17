@@ -69,7 +69,7 @@ class Model(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         results = [m for m in request["messages"] if m["role"] == "tool"]
-        weather = any("Weather_Call" in t["function"]["name"] for t in request.get("tools", []))
+        weather = any(any(method in t["function"]["name"] for method in ("Weather_Call", "Helloapp_Call")) for t in request.get("tools", []))
         users = [m["content"] for m in request["messages"] if m["role"] == "user"]
         if users and users[-1] == "Which of those should I do first?":
             assert "What notes do I have?" in users[:-1], users
@@ -84,7 +84,7 @@ class Model(http.server.BaseHTTPRequestHandler):
                 Model.weather_calls += 1
                 message = {"role": "assistant", "content": "Hello Alice"}
             else:
-                name = next(name for name in names if "Weather_Call" in name)
+                name = next(name for name in names if any(method in name for method in ("Weather_Call", "Helloapp_Call")))
                 message = {"role": "assistant", "content": "", "tool_calls": [{"id": "weather01", "type": "function", "function": {"name": name, "arguments": '{"name":"Alice"}'}}]}
         elif results:
             assert "Review the release" in json.dumps(results), results
@@ -345,3 +345,49 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
         optional.wait(timeout=10)
         assert optional.returncode == 0, optional.returncode
         print("PASS: hot reload updates RPC; explicit --gateway serves HTTP and stops cleanly", flush=True)
+
+        # The app owns port 8080; release the deliberate conflict used above.
+        occupied_gateway.close()
+        subprocess.run([MICRO, "new", "helloapp", "--type=app"], cwd=work, env=env, check=True, timeout=120)
+        appdir = work / "helloapp"
+        binary = work / "helloapp-bin"
+        subprocess.run(["go", "build", "-o", str(binary), "."], cwd=appdir, env=env, check=True, timeout=120)
+        app_env = env.copy()
+        for name in ("OPENAI_API_KEY", "MICRO_AI_BASE_URL"):
+            env.pop(name, None)
+        app = start([str(binary)], cwd=appdir)
+        wait_port(8080, app)
+        app_url = "http://127.0.0.1:8080"
+        with urllib.request.urlopen(app_url, timeout=10) as page:
+            html = page.read().decode()
+            assert 'id="hello"' in html and 'id="chat"' in html, html
+        assert post(app_url + "/api/hello", {"name": "Bob"})["msg"] == "Hello Bob"
+        try:
+            post(app_url + "/api/chat", {"message": "Greet Alice"})
+            raise AssertionError("chat accepted without a model")
+        except urllib.error.HTTPError as e:
+            assert e.code == 503 and "Configure a model provider" in e.read().decode()
+        app.send_signal(signal.SIGINT)
+        assert app.wait(timeout=10) == 0
+        print("PASS: generated app serves HTML and real service HTTP without model; chat returns 503", flush=True)
+
+        env.update(app_env)
+        app = start([str(binary)], cwd=appdir)
+        wait_port(8080, app)
+        before = Model.weather_calls
+        # Match the browser's JSON request, not an SSE client.
+        req = urllib.request.Request(app_url + "/api/chat",
+                                     json.dumps({"message": "Greet Alice"}).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as response:
+            result = json.load(response)
+        assert result["Reply"] == "Hello Alice", result
+        assert Model.weather_calls == before + 1, Model.weather_calls
+        try:
+            post(app_url + "/api/hello", {"name": "Bob", "unknown": True})
+            raise AssertionError("invalid service request accepted")
+        except urllib.error.HTTPError as e:
+            assert e.code == 400, e.code
+        app.send_signal(signal.SIGINT)
+        assert app.wait(timeout=10) == 0
+        print("PASS: generated app agent HTTP calls the same greeting service (scripted model); bad JSON rejected; clean shutdown", flush=True)
