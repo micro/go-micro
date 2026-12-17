@@ -7,20 +7,21 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/chzyer/readline"
 )
+
+// Rendering tests do not read input. Avoid starting readline's asynchronous
+// input loop, which can race with immediate Close in these tests.
+type displayTestTerminal struct {
+	output io.Writer
+}
+
+func (t displayTestTerminal) Stdout() io.Writer { return t.output }
+func (displayTestTerminal) SetPrompt(string)    {}
+func (displayTestTerminal) Refresh()            {}
 
 func TestReplyIsPrintedOnce(t *testing.T) {
 	var output bytes.Buffer
-	terminal, err := readline.NewEx(&readline.Config{
-		Prompt: "micro > ", Stdin: io.NopCloser(strings.NewReader("")),
-		Stdout: &output, Stderr: io.Discard,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer terminal.Close()
-	d := &chatDisplay{terminal: terminal}
+	d := &chatDisplay{terminal: displayTestTerminal{output: &output}}
 	for _, token := range []string{"Please ", "provide ", "an issue number."} {
 		d.token(token)
 	}
@@ -39,12 +40,7 @@ func TestReplyIsPrintedOnce(t *testing.T) {
 
 func TestCompletedBlocksAppearBeforeFlush(t *testing.T) {
 	var output bytes.Buffer
-	terminal, err := readline.NewEx(&readline.Config{Prompt: "micro > ", Stdin: io.NopCloser(strings.NewReader("")), Stdout: &output, Stderr: io.Discard})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer terminal.Close()
-	d := &chatDisplay{terminal: terminal}
+	d := &chatDisplay{terminal: displayTestTerminal{output: &output}}
 	d.token("First paragraph.\n")
 	d.token("\n```go\ncode line\n\n")
 	if strings.Count(output.String(), "First paragraph.") != 1 {
@@ -75,12 +71,7 @@ func TestStreamedReferenceLinks(t *testing.T) {
 	} {
 		t.Run(strings.Join(parts, ""), func(t *testing.T) {
 			var output bytes.Buffer
-			terminal, err := readline.NewEx(&readline.Config{Prompt: "micro > ", Stdin: io.NopCloser(strings.NewReader("")), Stdout: &output, Stderr: io.Discard})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer terminal.Close()
-			d := &chatDisplay{terminal: terminal}
+			d := &chatDisplay{terminal: displayTestTerminal{output: &output}}
 			d.token("Introduction.\n\n")
 			if strings.Count(output.String(), "Introduction.") != 1 {
 				t.Fatal("ordinary paragraph did not stream")

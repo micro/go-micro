@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -10,10 +11,17 @@ import (
 	"github.com/chzyer/readline"
 )
 
+// displayTerminal is the output surface needed by chatDisplay.
+type displayTerminal interface {
+	Stdout() io.Writer
+	SetPrompt(string)
+	Refresh()
+}
+
 // chatDisplay keeps reply text out of the editable prompt. Completed Markdown
 // blocks are printed once as they arrive. Tool output stays plain text.
 type chatDisplay struct {
-	terminal *readline.Instance
+	terminal displayTerminal
 	mu       sync.Mutex
 	pending  string
 	markdown strings.Builder
