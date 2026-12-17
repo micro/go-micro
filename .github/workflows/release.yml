@@ -1,4 +1,4 @@
-name: Readline lifecycle diagnostic
+name: Readline lifecycle patch fixture diagnostic
 on:
   push:
     branches:
@@ -31,9 +31,25 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Probe pinned readline close before first input with a real PTY
+      - name: Probe patched readline close before first input with a real PTY
         run: |
           set -eu
+          # Diagnostic only: use a writable copy of the pinned module, not a
+          # persistent dependency replacement or published fork.
+          module_dir="$(go mod download -json github.com/chzyer/readline | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')"
+          cp -a "$module_dir" "$RUNNER_TEMP/patched-readline"
+          chmod -R u+w "$RUNNER_TEMP/patched-readline"
+          python3 - "$RUNNER_TEMP/patched-readline/terminal.go" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old_start = "\tgo t.ioloop()"
+          old_loop = "\tt.wg.Add(1)\n\tdefer func() {\n\t\tt.wg.Done()\n\t\tclose(t.outchan)\n\t}()"
+          assert s.count(old_start) == 1 and s.count(old_loop) == 1
+          s = s.replace(old_start, "\tt.wg.Add(1)\n" + old_start).replace(old_loop, "\tdefer func() {\n\t\tclose(t.outchan)\n\t\tt.wg.Done()\n\t}()")
+          p.write_text(s)
+          PY
+          go mod edit -replace "github.com/chzyer/readline=$RUNNER_TEMP/patched-readline"
           go list -m github.com/chzyer/readline
           cat > "$RUNNER_TEMP/readline-probe.go" <<'GO'
           package main
@@ -56,7 +72,7 @@ jobs:
           GO
           go build -race -o "$RUNNER_TEMP/readline-probe" "$RUNNER_TEMP/readline-probe.go"
           failures=0
-          for i in $(seq 1 20); do
+          for i in $(seq 1 100); do
             echo "PTY attempt $i"
             if timeout 10s script -q -e -c "$RUNNER_TEMP/readline-probe" /dev/null </dev/null; then
               echo "exit 0"
@@ -66,5 +82,5 @@ jobs:
               failures=$((failures + 1))
             fi
           done
-          echo "failed PTY attempts: $failures/20"
+          echo "failed PTY attempts: $failures/100"
           test "$failures" -eq 0
