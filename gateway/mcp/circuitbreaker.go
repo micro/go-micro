@@ -91,7 +91,7 @@ func (cb *circuitBreaker) Allow() error {
 	case circuitOpen:
 		if time.Since(cb.lastFailure) > cb.timeout {
 			cb.state = circuitHalfOpen
-			cb.halfOpenUsed = 0
+			cb.halfOpenUsed = 1
 			return nil
 		}
 		return fmt.Errorf("circuit breaker open (consecutive failures: %d)", cb.failures)

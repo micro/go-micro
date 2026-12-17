@@ -82,6 +82,25 @@ func TestCircuitBreaker_HalfOpenAfterTimeout(t *testing.T) {
 	}
 }
 
+func TestCircuitBreaker_AllowCountsTransitionProbe(t *testing.T) {
+	cb := newCircuitBreaker(CircuitBreakerConfig{
+		MaxFailures: 1,
+		Timeout:     50 * time.Millisecond,
+		MaxHalfOpen: 1,
+	})
+
+	cb.RecordFailure()
+	time.Sleep(60 * time.Millisecond)
+
+	// Calling Allow directly (without State() first) must count this call as probe #1.
+	if err := cb.Allow(); err != nil {
+		t.Fatalf("expected first half-open probe to be allowed, got: %v", err)
+	}
+	if err := cb.Allow(); err == nil {
+		t.Fatal("expected second half-open probe to be rejected when maxHalfOpen=1")
+	}
+}
+
 func TestCircuitBreaker_HalfOpenSuccessCloses(t *testing.T) {
 	cb := newCircuitBreaker(CircuitBreakerConfig{
 		MaxFailures: 1,
