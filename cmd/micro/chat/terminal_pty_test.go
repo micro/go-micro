@@ -92,6 +92,12 @@ for mode in ("early", "active", "partial"):
             time.sleep(0.01)
         drain()
         assert p.returncode == 0, "child failed: %s" % p.returncode
+        # Darwin marks PENDIN when switching back to canonical mode. A read
+        # readiness query processes pending input and clears this kernel flag
+        # (XNU ttyselect -> ttnread -> ttypend). Check every persistent setting
+        # exactly after that query, without flushing or changing terminal state.
+        if sys.platform == "darwin":
+            select.select([slave], [], [], 0)
         after = termios.tcgetattr(slave)
         assert after == before, (mode, "terminal settings were not restored", before, after)
         print(mode + " PTY cancellation passed")
