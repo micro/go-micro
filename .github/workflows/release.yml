@@ -41,6 +41,7 @@ jobs:
           import (
               "bytes"
               "errors"
+              "fmt"
               "io"
               "os"
               "runtime"
@@ -54,48 +55,61 @@ jobs:
           func TestNativeWindowsConsoleProbe(t *testing.T) {
               result := os.Getenv("MICRO_WINDOWS_CONSOLE_RESULT")
               if result == "" { t.Skip("requires isolated new console") }
+              report := func(message string) {
+                  f, err := os.OpenFile(result, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+                  if err != nil { t.Fatal(err) }
+                  _, err = fmt.Fprintln(f, message)
+                  if closeErr := f.Close(); err == nil { err = closeErr }
+                  if err != nil { t.Fatal(err) }
+              }
+              fail := func(format string, args ...any) { message := fmt.Sprintf(format, args...); report("FAIL: " + message); t.Fatal(message) }
+              report("child started")
               fd := windows.Handle(os.Stdin.Fd())
               var before uint32
-              if err := windows.GetConsoleMode(fd, &before); err != nil { t.Fatal(err) }
-              if !readline.IsTerminal(readline.GetStdin()) { t.Fatal("readline stdin is not a console") }
+              if err := windows.GetConsoleMode(fd, &before); err != nil { fail("%v", err) }
+              report(fmt.Sprintf("stdin mode: %x", before))
+              if !readline.IsTerminal(readline.GetStdin()) { fail("readline stdin is not a console") }
               terminal, err := newChatTerminal(&readline.Config{Prompt: "probe > "})
-              if err != nil { t.Fatal(err) }
+              if err != nil { fail("%v", err) }
+              report("terminal created")
               done := make(chan error, 1)
               go func() { _, err := terminal.Readline(); done <- err }()
               select {
               case <-terminal.input.started:
-              case <-time.After(5*time.Second): t.Fatal("input did not start")
+              case <-time.After(5*time.Second): fail("input did not start")
               }
               deadline := time.Now().Add(5*time.Second)
               for {
                   var mode uint32
-                  if err := windows.GetConsoleMode(fd, &mode); err != nil { t.Fatal(err) }
+                  if err := windows.GetConsoleMode(fd, &mode); err != nil { fail("%v", err) }
                   stack := make([]byte, 1<<20)
                   n := runtime.Stack(stack, true)
                   if mode & 2 == 0 && bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) { break }
-                  if time.Now().After(deadline) { t.Fatal("raw console read not observed") }
+                  if time.Now().After(deadline) { fail("raw console read not observed") }
                   time.Sleep(10*time.Millisecond)
               }
+              report("raw read observed")
               closed := make(chan error, 1)
               go func() { closed <- terminal.Close() }()
               select {
-              case err := <-closed: if err != nil { t.Fatal(err) }
-              case <-time.After(5*time.Second): t.Fatal("close blocked")
+              case err := <-closed: if err != nil { fail("%v", err) }
+              case <-time.After(5*time.Second): fail("close blocked")
               }
               select {
-              case err := <-done: if !errors.Is(err, io.EOF) { t.Fatalf("read error: %v", err) }
-              case <-time.After(5*time.Second): t.Fatal("read did not finish")
+              case err := <-done: if !errors.Is(err, io.EOF) { fail("read error: %v", err) }
+              case <-time.After(5*time.Second): fail("read did not finish")
               }
+              report("close and read returned")
               var after uint32
-              if err := windows.GetConsoleMode(fd, &after); err != nil { t.Fatal(err) }
-              if before != after { t.Fatalf("console mode %x -> %x", before, after) }
+              if err := windows.GetConsoleMode(fd, &after); err != nil { fail("%v", err) }
+              if before != after { fail("console mode %x -> %x", before, after) }
               stack := make([]byte, 1<<20)
               n := runtime.Stack(stack, true)
               message := "PASS: active native console read canceled; original console mode restored"
               if bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) {
                   message += "; underlying RawReader remains blocked until input or process exit"
               }
-              if err := os.WriteFile(result, []byte(message), 0600); err != nil { t.Fatal(err) }
+              report(message)
           }
           '@ | Set-Content cmd/micro/chat/terminal_console_probe_windows_test.go
           go test -c -o "$env:RUNNER_TEMP\console-probe.exe" ./cmd/micro/chat
@@ -107,12 +121,17 @@ jobs:
               result = root / ("console-result-%d.txt" % i)
               p = subprocess.Popen([str(root / "console-probe.exe"), "-test.run=^TestNativeWindowsConsoleProbe$", "-test.timeout=20s"], creationflags=subprocess.CREATE_NEW_CONSOLE, env=dict(os.environ, MICRO_WINDOWS_CONSOLE_RESULT=str(result)))
               try:
-                  assert p.wait(timeout=25) == 0, "native console child failed"
-                  print(result.read_text())
+                  status = p.wait(timeout=25)
+                  print(f"attempt {i}: child exit {status}", flush=True)
+                  output = result.read_text() if result.exists() else "(no child report)"
+                  print(output, flush=True)
+                  assert status == 0 and "PASS:" in output, "native console child failed"
               finally:
                   if p.poll() is None:
                       p.kill()
                       p.wait()
+                  if result.exists():
+                      print(result.read_text(), flush=True)
           '@ | Set-Content "$env:RUNNER_TEMP\console-probe.py"
           python "$env:RUNNER_TEMP\console-probe.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
