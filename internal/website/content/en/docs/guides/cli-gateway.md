@@ -19,7 +19,8 @@ micro gateway --address 127.0.0.1:8080 \
 Point a Streamable HTTP MCP client at `http://127.0.0.1:3000/mcp`.
 The gateway discovers service endpoints and builds the tool catalog automatically.
 You do not need to declare each tool. See the [Claude Code walkthrough](services-with-claude-code.md)
-for a complete service-to-agent example.
+for a complete service-to-agent example, or [test the tool with the Python MCP SDK](mcp-python-client.md)
+without a model.
 
 The gateway and services must use the same registry. The default is mDNS;
 separate local processes can discover each other where multicast is available.
@@ -45,9 +46,11 @@ micro gateway --address 127.0.0.1:8080 \
   --mcp-tool notes.Notes.List
 ```
 
-This restricts MCP, not the separate HTTP API. Framework registry, storage and
-broker operations are excluded unless you pass `--mcp-framework-tools`.
-When an auth provider is configured, these framework tools require `micro:admin`.
+This restricts MCP, not the separate HTTP API. In v6.18.0, the default catalog
+can include framework registry, storage and broker operations. In the current
+source version, these operations are excluded unless you pass
+`--mcp-framework-tools`; when an auth provider is configured, they require
+`micro:admin`. Use an explicit tool allowlist on either version.
 
 ## Connect existing gRPC services
 

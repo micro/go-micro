@@ -11,10 +11,10 @@ the gateway makes service operations available as tools.
 ## Before you start
 
 Use an installed, signed-in [Claude Code](https://code.claude.com/docs/en/overview).
-Install the Go Micro CLI if you do not already have v6.15.1 or newer:
+The examples below target the published Go Micro CLI v6.18.0:
 
 ```sh
-go install go-micro.dev/v6/cmd/micro@v6.15.1
+go install go-micro.dev/v6/cmd/micro@v6.18.0
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
@@ -71,7 +71,9 @@ claude mcp remove go-micro
 
 ## Other clients and remote access
 
-Other Streamable HTTP MCP clients can use the same URL. The loopback address
+Other Streamable HTTP MCP clients can use the same URL. To verify the
+service and MCP connection without a model, follow the
+[Python SDK walkthrough](mcp-python-client.md). The loopback address
 requires the client to run on this machine; it is not a URL a hosted chat
 application can reach.
 
