@@ -31,3 +31,88 @@ jobs:
       - name: Native Windows input fixtures
         if: runner.os == 'Windows'
         run: go test -v ./cmd/micro/chat -run TestChatTerminalClose -count=100 -timeout=5m
+      - name: Real Windows console cancellation diagnostic
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          @'
+          package chat
+
+          import (
+              "bytes"
+              "errors"
+              "io"
+              "os"
+              "runtime"
+              "testing"
+              "time"
+
+              "github.com/chzyer/readline"
+              "golang.org/x/sys/windows"
+          )
+
+          func TestNativeWindowsConsoleProbe(t *testing.T) {
+              result := os.Getenv("MICRO_WINDOWS_CONSOLE_RESULT")
+              if result == "" { t.Skip("requires isolated new console") }
+              fd := windows.Handle(os.Stdin.Fd())
+              var before uint32
+              if err := windows.GetConsoleMode(fd, &before); err != nil { t.Fatal(err) }
+              if !readline.IsTerminal(readline.GetStdin()) { t.Fatal("readline stdin is not a console") }
+              terminal, err := newChatTerminal(&readline.Config{Prompt: "probe > "})
+              if err != nil { t.Fatal(err) }
+              done := make(chan error, 1)
+              go func() { _, err := terminal.Readline(); done <- err }()
+              select {
+              case <-terminal.input.started:
+              case <-time.After(5*time.Second): t.Fatal("input did not start")
+              }
+              deadline := time.Now().Add(5*time.Second)
+              for {
+                  var mode uint32
+                  if err := windows.GetConsoleMode(fd, &mode); err != nil { t.Fatal(err) }
+                  stack := make([]byte, 1<<20)
+                  n := runtime.Stack(stack, true)
+                  if mode & 2 == 0 && bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) { break }
+                  if time.Now().After(deadline) { t.Fatal("raw console read not observed") }
+                  time.Sleep(10*time.Millisecond)
+              }
+              closed := make(chan error, 1)
+              go func() { closed <- terminal.Close() }()
+              select {
+              case err := <-closed: if err != nil { t.Fatal(err) }
+              case <-time.After(5*time.Second): t.Fatal("close blocked")
+              }
+              select {
+              case err := <-done: if !errors.Is(err, io.EOF) { t.Fatalf("read error: %v", err) }
+              case <-time.After(5*time.Second): t.Fatal("read did not finish")
+              }
+              var after uint32
+              if err := windows.GetConsoleMode(fd, &after); err != nil { t.Fatal(err) }
+              if before != after { t.Fatalf("console mode %x -> %x", before, after) }
+              stack := make([]byte, 1<<20)
+              n := runtime.Stack(stack, true)
+              message := "PASS: active native console read canceled; original console mode restored"
+              if bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) {
+                  message += "; underlying RawReader remains blocked until input or process exit"
+              }
+              if err := os.WriteFile(result, []byte(message), 0600); err != nil { t.Fatal(err) }
+          }
+          '@ | Set-Content cmd/micro/chat/terminal_console_probe_windows_test.go
+          go test -c -o "$env:RUNNER_TEMP\console-probe.exe" ./cmd/micro/chat
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @'
+          import os, pathlib, subprocess, sys
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          for i in range(10):
+              result = root / ("console-result-%d.txt" % i)
+              p = subprocess.Popen([str(root / "console-probe.exe"), "-test.run=^TestNativeWindowsConsoleProbe$", "-test.timeout=20s"], creationflags=subprocess.CREATE_NEW_CONSOLE, env=dict(os.environ, MICRO_WINDOWS_CONSOLE_RESULT=str(result)))
+              try:
+                  assert p.wait(timeout=25) == 0, "native console child failed"
+                  print(result.read_text())
+              finally:
+                  if p.poll() is None:
+                      p.kill()
+                      p.wait()
+          '@ | Set-Content "$env:RUNNER_TEMP\console-probe.py"
+          python "$env:RUNNER_TEMP\console-probe.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
