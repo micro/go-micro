@@ -1,0 +1,92 @@
+"""One-off published native runtime probe; no model, no local module replace."""
+import hashlib
+import json
+import os
+import pathlib
+import platform
+import signal
+import subprocess
+import tempfile
+import time
+import urllib.request
+import zipfile
+
+version = "v6.18.0"
+root = pathlib.Path.cwd()
+windows = platform.system() == "Windows"
+arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
+asset = f"micro_windows_{arch}.zip" if windows else f"micro_darwin_{arch}.tar.gz"
+url = f"https://github.com/micro/go-micro/releases/download/{version}/"
+with tempfile.TemporaryDirectory(prefix="micro-native-") as temp:
+    base = pathlib.Path(temp)
+    archive = base / asset
+    sums = base / "checksums.txt"
+    for dest, remote in [(archive, asset), (sums, "go-micro_6.18.0_checksums.txt")]:
+        with urllib.request.urlopen(url + remote, timeout=60) as response, dest.open("wb") as out:
+            out.write(response.read())
+    expected = {line.split()[-1].lstrip("*"): line.split()[0] for line in sums.read_text().splitlines() if line.strip()}
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected[asset]
+    print("PASS published native archive checksum:", asset, flush=True)
+    env = os.environ.copy()
+    for key in list(env):
+        if key.startswith("MICRO_") or key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+            env.pop(key)
+    for key in ("GOPATH", "GOCACHE"):
+        env[key] = subprocess.check_output(["go", "env", key], text=True).strip()
+    env.update(GOWORK="off", GOPROXY="https://proxy.golang.org", GOSUMDB="sum.golang.org", GONOSUMDB="", GOPRIVATE="", GONOPROXY="")
+    home = base / "home"
+    home.mkdir()
+    env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / "config"))
+    bin_dir = base / "bin"
+    bin_dir.mkdir()
+    exe = bin_dir / ("micro.exe" if windows else "micro")
+    if windows:
+        with zipfile.ZipFile(archive) as z:
+            names = [n for n in z.namelist() if pathlib.PurePosixPath(n).name == "micro.exe"]
+            assert len(names) == 1, names
+            exe.write_bytes(z.read(names[0]))
+    else:
+        subprocess.run(["sh", str(root / "scripts/install.sh")], env=dict(env, MICRO_VERSION=version, MICRO_INSTALL_DIR=str(bin_dir), MICRO_INSTALL_ARCHIVE=str(archive)), check=True, timeout=60)
+    env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+    output = subprocess.check_output([str(exe), "--version"], env=env, text=True, timeout=20)
+    assert "6.18.0" in output, output
+    print("PASS native install:", output, flush=True)
+    print(subprocess.check_output(["go", "version", "-m", str(exe)], env=env, text=True, timeout=20), flush=True)
+    subprocess.run([str(exe), "new", "hello"], cwd=base, env=env, check=True, timeout=240)
+    project = base / "hello"
+    module = json.loads(subprocess.check_output(["go", "list", "-m", "-json", "go-micro.dev/v6"], cwd=project, env=env, text=True, timeout=60))
+    assert module["Version"] == version and not module.get("Replace"), module
+    print("PASS published resolved module, no replace; initial pin is a known separate v6.18.0 defect", flush=True)
+    log = base / "run.log"
+    opts = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True}
+    with log.open("wb") as out:
+        server = subprocess.Popen([str(exe), "run"], cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **opts)
+        try:
+            deadline = time.monotonic() + 300
+            last = ""
+            while time.monotonic() < deadline:
+                assert server.poll() is None, f"micro run exited: {server.returncode}"
+                try:
+                    reply = subprocess.run([str(exe), "call", "hello", "Hello.Call", '{"name":"Alice"}'], cwd=project, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=8)
+                    last = reply.stdout
+                    if reply.returncode == 0 and "Hello Alice" in last:
+                        print("PASS real native service RPC:", last, flush=True)
+                        break
+                except subprocess.TimeoutExpired:
+                    pass
+                time.sleep(2)
+            else:
+                raise RuntimeError(f"native discovery/RPC timed out; last output: {last}")
+            server.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
+            server.wait(timeout=20)
+            assert server.returncode == 0, f"shutdown exit {server.returncode}"
+        finally:
+            if server.poll() is None:
+                if windows:
+                    subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"], capture_output=True, timeout=20)
+                else:
+                    os.killpg(server.pid, signal.SIGKILL)
+                server.wait(timeout=20)
+            print(log.read_text(errors="replace"), flush=True)
+    assert "Deregistering node" in log.read_text(errors="replace"), "deregistration not observed"
+    print("PASS native graceful shutdown and deregistration", flush=True)
