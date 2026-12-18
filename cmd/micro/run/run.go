@@ -111,6 +111,7 @@ func (s *serviceProcess) launch(logDir string) error {
 
 	// Start process
 	s.cmd = exec.Command(s.binPath)
+	configureServiceProcess(s.cmd)
 	s.cmd.Dir = s.dir
 	s.cmd.Env = append(os.Environ(), s.env...)
 
@@ -167,7 +168,9 @@ func (s *serviceProcess) stop() {
 	fmt.Printf("%s[%s]%s stopping...\n", s.color, s.name, colorReset)
 
 	// Graceful shutdown
-	_ = s.cmd.Process.Signal(syscall.SIGTERM)
+	if err := signalServiceProcess(s.cmd.Process); err != nil {
+		fmt.Printf("%s[%s]%s graceful shutdown signal failed: %v\n", s.color, s.name, colorReset, err)
+	}
 
 	// Wait with timeout
 	done := make(chan error, 1)
