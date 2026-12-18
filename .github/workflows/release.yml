@@ -85,13 +85,19 @@ jobs:
               bin_dir = base / "bin"
               bin_dir.mkdir()
               exe = bin_dir / ("micro.exe" if windows else "micro")
+              # A release build gets its module version from the tag, not main.version.
+              # Create a runner-local tag only (checkout has no persisted credentials).
+              subprocess.run(["git", "tag", version, "HEAD"], cwd=root, check=True, timeout=20)
+              env["CGO_ENABLED"] = "0"
               # Native binary built with the same version injection as release builds.
               subprocess.run(["go", "build", "-ldflags=-s -w -X main.version=6.19.0 -X main.commit=372dd605ab713e77bcdd7428bc7847f8bc112930", "-o", str(exe), "./cmd/micro"], cwd=root, env=env, check=True, timeout=360)
               env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
               output = subprocess.check_output([str(exe), "--version"], env=env, text=True, timeout=20)
               assert "6.19.0" in output, output
               print("PASS native source-built version:", output, flush=True)
-              print(subprocess.check_output(["go", "version", "-m", str(exe)], env=env, text=True, timeout=20), flush=True)
+              build_info = subprocess.check_output(["go", "version", "-m", str(exe)], env=env, text=True, timeout=20)
+              print(build_info, flush=True)
+              assert any(line.split()[:3] == ["mod", "go-micro.dev/v6", version] for line in build_info.splitlines()), "candidate main module version mismatch"
               subprocess.run([str(exe), "new", "hello"], cwd=base, env=env, check=True, timeout=240)
               project = base / "hello"
               module = json.loads(subprocess.check_output(["go", "list", "-m", "-json", "go-micro.dev/v6"], cwd=project, env=env, text=True, timeout=60))
