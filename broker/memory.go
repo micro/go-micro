@@ -31,7 +31,7 @@ type memoryEvent struct {
 
 type memorySubscriber struct {
 	opts    SubscribeOptions
-	exit    chan bool
+	broker  *memoryBroker
 	handler Handler
 	id      string
 	topic   string
@@ -95,9 +95,14 @@ func (m *memoryBroker) Publish(topic string, msg *Message, opts ...PublishOption
 		return errors.New("not connected")
 	}
 
-	subs, ok := m.Subscribers[topic]
+	rawSubs, ok := m.Subscribers[topic]
+	var subs []*memorySubscriber
+	if ok && len(rawSubs) > 0 {
+		subs = make([]*memorySubscriber, len(rawSubs))
+		copy(subs, rawSubs)
+	}
 	m.RUnlock()
-	if !ok {
+	if len(subs) == 0 {
 		return nil
 	}
 
@@ -146,7 +151,7 @@ func (m *memoryBroker) Subscribe(topic string, handler Handler, opts ...Subscrib
 	}
 
 	sub := &memorySubscriber{
-		exit:    make(chan bool, 1),
+		broker:  m,
 		id:      uuid.New().String(),
 		topic:   topic,
 		handler: handler,
@@ -156,20 +161,6 @@ func (m *memoryBroker) Subscribe(topic string, handler Handler, opts ...Subscrib
 	m.Lock()
 	m.Subscribers[topic] = append(m.Subscribers[topic], sub)
 	m.Unlock()
-
-	go func() {
-		<-sub.exit
-		m.Lock()
-		var newSubscribers []*memorySubscriber
-		for _, sb := range m.Subscribers[topic] {
-			if sb.id == sub.id {
-				continue
-			}
-			newSubscribers = append(newSubscribers, sb)
-		}
-		m.Subscribers[topic] = newSubscribers
-		m.Unlock()
-	}()
 
 	return sub, nil
 }
@@ -215,7 +206,21 @@ func (m *memorySubscriber) Topic() string {
 }
 
 func (m *memorySubscriber) Unsubscribe() error {
-	m.exit <- true
+	m.broker.Lock()
+	defer m.broker.Unlock()
+
+	var newSubscribers []*memorySubscriber
+	for _, sb := range m.broker.Subscribers[m.topic] {
+		if sb.id == m.id {
+			continue
+		}
+		newSubscribers = append(newSubscribers, sb)
+	}
+	if len(newSubscribers) == 0 {
+		delete(m.broker.Subscribers, m.topic)
+	} else {
+		m.broker.Subscribers[m.topic] = newSubscribers
+	}
 	return nil
 }
 
