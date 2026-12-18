@@ -1,4 +1,4 @@
-name: Published native archive diagnostic (no publication)
+name: Native supervisor live-child shutdown diagnostic (no publication)
 on:
   push:
     branches:
@@ -16,14 +16,63 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
+          ref: 484d58d3170ecb97e16b50f2e39b9b26f59f7515
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
         with:
           go-version-file: go.mod
           cache: false
-      - name: Native macOS published install and service RPC
-        if: runner.os == 'macOS'
-        run: python3 internal/harness/native-published-probe.py
-      - name: Native Windows published install and service RPC
-        if: runner.os == 'Windows'
-        run: python internal/harness/native-published-probe.py
+      - name: Verify native targeted stop of a live child
+        shell: bash
+        run: |
+          set -eu
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "484d58d3170ecb97e16b50f2e39b9b26f59f7515"
+          cat > cmd/micro/run/live_stop_diagnostic_test.go <<'GO'
+          package run
+
+          import (
+              "os"
+              "path/filepath"
+              "testing"
+              "time"
+          )
+
+          // This is a native signal fixture, not a full service RPC test.
+          // Unlike the existing self-exiting fixture it cannot finish until
+          // the supervisor delivers a shutdown signal or kills it.
+          func TestServiceProcessGracefulStopDiagnostic(t *testing.T) {
+              dir := t.TempDir()
+              project := filepath.Join(dir, "project")
+              if err := os.Mkdir(project, 0755); err != nil { t.Fatal(err) }
+              if err := os.WriteFile(filepath.Join(project, "go.mod"), []byte("module example.com/livestop\n\ngo 1.23\n"), 0644); err != nil { t.Fatal(err) }
+              child := `package main
+          import ("os"; "os/signal"; "syscall")
+          func main() {
+              ch := make(chan os.Signal, 1)
+              signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
+              if err := os.WriteFile("ready", []byte("ready"), 0644); err != nil { panic(err) }
+              sig := <-ch
+              if err := os.WriteFile("stopped", []byte(sig.String()), 0644); err != nil { panic(err) }
+          }`
+              if err := os.WriteFile(filepath.Join(project, "main.go"), []byte(child), 0644); err != nil { t.Fatal(err) }
+              s := &serviceProcess{name:"live", dir:project, binPath:serviceBinaryPath(dir, "live", "test"), pidFile:filepath.Join(dir, "live.pid"), logFile:filepath.Join(dir, "live.log")}
+              t.Cleanup(s.stop)
+              if err := s.start(dir); err != nil { t.Fatal(err) }
+              deadline := time.Now().Add(15*time.Second)
+              for {
+                  if _, err := os.Stat(filepath.Join(project, "ready")); err == nil { break }
+                  if time.Now().After(deadline) { t.Fatal("child did not signal readiness") }
+                  time.Sleep(20*time.Millisecond)
+              }
+              start := time.Now()
+              s.stop()
+              t.Logf("stop duration: %v; process state: %v", time.Since(start), s.cmd.ProcessState)
+              if _, err := os.Stat(s.pidFile); !os.IsNotExist(err) { t.Errorf("PID file not removed: %v", err) }
+              got, err := os.ReadFile(filepath.Join(project, "stopped"))
+              if err != nil { t.Fatalf("live child did not observe a graceful signal: %v", err) }
+              t.Logf("child received %q", got)
+              if !s.cmd.ProcessState.Success() { t.Fatalf("child did not exit normally: %v", s.cmd.ProcessState) }
+          }
+          GO
+          go test -v ./cmd/micro/run -run '^TestServiceProcessGracefulStopDiagnostic$' -count=3 -timeout=5m
