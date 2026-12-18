@@ -1,23 +1,27 @@
 """One-off published native runtime probe; no model, no local module replace."""
+import contextlib
 import hashlib
 import json
 import os
 import pathlib
 import platform
 import signal
+import socket
+import sys
 import subprocess
 import tempfile
 import time
 import urllib.request
 import zipfile
 
+sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 version = "v6.18.0"
 root = pathlib.Path.cwd()
 windows = platform.system() == "Windows"
 arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
 asset = f"micro_windows_{arch}.zip" if windows else f"micro_darwin_{arch}.tar.gz"
 url = f"https://github.com/micro/go-micro/releases/download/{version}/"
-with tempfile.TemporaryDirectory(prefix="micro-native-") as temp:
+with tempfile.TemporaryDirectory(prefix="micro-native-") as temp, contextlib.ExitStack() as cleanup:
     base = pathlib.Path(temp)
     archive = base / asset
     sums = base / "checksums.txt"
@@ -57,6 +61,33 @@ with tempfile.TemporaryDirectory(prefix="micro-native-") as temp:
     module = json.loads(subprocess.check_output(["go", "list", "-m", "-json", "go-micro.dev/v6"], cwd=project, env=env, text=True, timeout=60))
     assert module["Version"] == version and not module.get("Replace"), module
     print("PASS published resolved module, no replace; initial pin is a known separate v6.18.0 defect", flush=True)
+    # The default mDNS probe failed on both hosted runners. Explicitly test
+    # the documented NATS alternative; this is not a default-discovery pass.
+    subprocess.run(["go", "install", "github.com/nats-io/nats-server/v2@v2.11.3"], env=dict(env, GOBIN=str(bin_dir)), check=True, timeout=240)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    nats_log = cleanup.enter_context((base / "nats.log").open("wb"))
+    nats_exe = bin_dir / ("nats-server.exe" if windows else "nats-server")
+    nats = subprocess.Popen([str(nats_exe), "-a", "127.0.0.1", "-p", str(port)], stdout=nats_log, stderr=subprocess.STDOUT)
+    def stop_nats():
+        if nats.poll() is None:
+            nats.kill()
+        nats.wait(timeout=10)
+        print((base / "nats.log").read_text(encoding="utf-8", errors="replace"), flush=True)
+    cleanup.callback(stop_nats)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        assert nats.poll() is None, "NATS exited before readiness"
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                break
+        except OSError:
+            time.sleep(0.1)
+    else:
+        raise RuntimeError("NATS readiness timeout")
+    env.update(MICRO_REGISTRY="nats", MICRO_REGISTRY_ADDRESS=f"127.0.0.1:{port}")
+    print("Testing explicitly configured local NATS discovery", flush=True)
     log = base / "run.log"
     opts = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True}
     with log.open("wb") as out:
@@ -67,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix="micro-native-") as temp:
             while time.monotonic() < deadline:
                 assert server.poll() is None, f"micro run exited: {server.returncode}"
                 try:
-                    reply = subprocess.run([str(exe), "call", "hello", "Hello.Call", '{"name":"Alice"}'], cwd=project, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=8)
+                    reply = subprocess.run([str(exe), "call", "hello", "Hello.Call", '{"name":"Alice"}'], cwd=project, env=env, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=8)
                     last = reply.stdout
                     if reply.returncode == 0 and "Hello Alice" in last:
                         print("PASS real native service RPC:", last, flush=True)
@@ -87,6 +118,6 @@ with tempfile.TemporaryDirectory(prefix="micro-native-") as temp:
                 else:
                     os.killpg(server.pid, signal.SIGKILL)
                 server.wait(timeout=20)
-            print(log.read_text(errors="replace"), flush=True)
-    assert "Deregistering node" in log.read_text(errors="replace"), "deregistration not observed"
+            print(log.read_text(encoding="utf-8", errors="replace"), flush=True)
+    assert "Deregistering node" in log.read_text(encoding="utf-8", errors="replace"), "deregistration not observed"
     print("PASS native graceful shutdown and deregistration", flush=True)
