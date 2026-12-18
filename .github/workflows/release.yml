@@ -146,7 +146,7 @@ jobs:
           echo "PASS: candidate installed CLI, real separate-process service RPC; unpublished module proxy fixture"
 
       - name: Transfer native candidate archives and exact module fixture
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@v4 # verified ref ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-candidate
           retention-days: 2
@@ -180,7 +180,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@v4.3.0 # verified ref d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: native-candidate
           path: native-candidate
