@@ -73,7 +73,6 @@ func TestServiceProcessNativeExecutable(t *testing.T) {
 	}
 }
 
-
 // TestServiceProcessGracefulStop exercises real, still-running executables.
 // On Windows the wrapper runs this test in a fresh shared console so that
 // signal delivery does not depend on the CI runner having a console.
