@@ -26,7 +26,9 @@ type memorySocket struct {
 	// Server sender of the io.Pip with gob
 	ssend *gob.Encoder
 	// sock exit
-	exit chan bool
+	exit      chan bool
+	closeOnce *sync.Once
+	closers   []io.Closer
 	// listener exit
 	lexit chan bool
 
@@ -133,12 +135,12 @@ func (ms *memorySocket) Send(m *Message) error {
 }
 
 func (ms *memorySocket) Close() error {
-	select {
-	case <-ms.exit:
-		return nil
-	default:
+	ms.closeOnce.Do(func() {
 		close(ms.exit)
-	}
+		for _, c := range ms.closers {
+			_ = c.Close()
+		}
+	})
 	return nil
 }
 
@@ -165,15 +167,17 @@ func (m *memoryListener) Accept(fn func(Socket)) error {
 			return nil
 		case c := <-m.conn:
 			go fn(&memorySocket{
-				server:  true,
-				lexit:   c.lexit,
-				exit:    c.exit,
-				ssend:   c.ssend,
-				srecv:   c.srecv,
-				local:   c.Remote(),
-				remote:  c.Local(),
-				timeout: m.topts.Timeout,
-				ctx:     m.topts.Context,
+				server:    true,
+				lexit:     c.lexit,
+				exit:      c.exit,
+				closeOnce: c.closeOnce,
+				closers:   c.closers,
+				ssend:     c.ssend,
+				srecv:     c.srecv,
+				local:     c.Remote(),
+				remote:    c.Local(),
+				timeout:   m.topts.Timeout,
+				ctx:       m.topts.Context,
 			})
 		}
 	}
@@ -198,16 +202,19 @@ func (m *memoryTransport) Dial(addr string, opts ...DialOption) (Client, error) 
 
 	client := &memoryClient{
 		&memorySocket{
-			server: false,
-			csend:  gob.NewEncoder(cwriter),
-			crecv:  gob.NewDecoder(creader),
-			ssend:  gob.NewEncoder(swriter),
-			srecv:  gob.NewDecoder(sreader), exit: make(chan bool),
-			lexit:   listener.exit,
-			local:   addr,
-			remote:  addr,
-			timeout: m.opts.Timeout,
-			ctx:     m.opts.Context,
+			server:    false,
+			csend:     gob.NewEncoder(cwriter),
+			crecv:     gob.NewDecoder(creader),
+			ssend:     gob.NewEncoder(swriter),
+			srecv:     gob.NewDecoder(sreader),
+			exit:      make(chan bool),
+			closeOnce: new(sync.Once),
+			closers:   []io.Closer{cwriter, swriter, creader, sreader},
+			lexit:     listener.exit,
+			local:     addr,
+			remote:    addr,
+			timeout:   m.opts.Timeout,
+			ctx:       m.opts.Context,
 		},
 		options,
 	}
@@ -215,6 +222,7 @@ func (m *memoryTransport) Dial(addr string, opts ...DialOption) (Client, error) 
 	// pseudo connect
 	select {
 	case <-listener.exit:
+		_ = client.Close()
 		return nil, errors.New("connection error")
 	case listener.conn <- client.memorySocket:
 	}
