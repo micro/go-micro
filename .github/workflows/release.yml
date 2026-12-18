@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 484d58d3170ecb97e16b50f2e39b9b26f59f7515
+          ref: 372dd605ab713e77bcdd7428bc7847f8bc112930
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
@@ -25,7 +25,7 @@ jobs:
       - name: Create local-only candidate tag
         run: |
           set -eux
-          test "$(git rev-parse HEAD)" = "484d58d3170ecb97e16b50f2e39b9b26f59f7515"
+          test "$(git rev-parse HEAD)" = "372dd605ab713e77bcdd7428bc7847f8bc112930"
           test -z "$(git status --porcelain)"
           git tag v6.19.0
       - name: Build release archives without publishing
