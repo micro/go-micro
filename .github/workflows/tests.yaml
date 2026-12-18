@@ -81,3 +81,18 @@ jobs:
           IN_TRAVIS_CI: yes
           RICHGO_FORCE_COLOR: 1
 
+
+  windows-terminal:
+    name: Windows Terminal Tests
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test native console cancellation and input fixtures
+        run: go test -v ./cmd/micro/chat -run 'Test(NativeWindowsConsoleCancellation|ChatTerminalClose)' -count=10 -timeout=8m
