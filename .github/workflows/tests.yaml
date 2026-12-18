@@ -97,5 +97,5 @@ jobs:
       - name: Test native console cancellation and input fixtures
         run: go test -v ./cmd/micro/chat -run 'Test(NativeWindowsConsoleCancellation|ChatTerminalClose)' -count=10 -timeout=8m
 
-      - name: Test native service executable startup and reload
-        run: go test -v ./cmd/micro/run -run 'TestService(BinaryPath|ProcessNativeExecutable)' -count=1 -timeout=5m
+      - name: Test native service startup, reload and graceful shutdown
+        run: go test -v ./cmd/micro/run -run 'TestService(BinaryPath|ProcessNativeExecutable|ProcessGracefulStopWindows)' -count=1 -timeout=5m
