@@ -1,4 +1,4 @@
-name: macOS candidate multicast isolation (no publication)
+name: Intel macOS candidate multicast comparison (no publication)
 on:
   push:
     branches:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
