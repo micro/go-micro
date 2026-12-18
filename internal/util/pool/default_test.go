@@ -109,8 +109,8 @@ type stubTransport struct {
 	closeFn func() error
 }
 
-func (s *stubTransport) Init(...transport.Option) error                  { return nil }
-func (s *stubTransport) Options() transport.Options                      { return transport.Options{} }
+func (s *stubTransport) Init(...transport.Option) error { return nil }
+func (s *stubTransport) Options() transport.Options     { return transport.Options{} }
 func (s *stubTransport) Listen(string, ...transport.ListenOption) (transport.Listener, error) {
 	return nil, nil
 }
@@ -124,7 +124,7 @@ func TestGetExpiredConnCloseErrorReturnsFreshConn(t *testing.T) {
 		closeFn: func() error { return errors.New("close failed") },
 	}
 	p := newPool(Options{
-		TTL:          5 * time.Millisecond,
+		TTL:          time.Minute,
 		Size:         2,
 		CloseTimeout: time.Second,
 		Transport:    tr,
@@ -138,7 +138,7 @@ func TestGetExpiredConnCloseErrorReturnsFreshConn(t *testing.T) {
 		t.Fatalf("Release: %v", err)
 	}
 
-	time.Sleep(15 * time.Millisecond)
+	c1.(*poolConn).created = time.Now().Add(-2 * time.Minute)
 
 	c2, err := p.Get("127.0.0.1:9000")
 	if err != nil {
@@ -176,7 +176,7 @@ func TestPoolConnCloseTimeoutDoesNotLeakGoroutine(t *testing.T) {
 	close(release)
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if runtime.NumGoroutine() < base+n {
+		if runtime.NumGoroutine() <= base {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
