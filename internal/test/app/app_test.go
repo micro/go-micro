@@ -1,13 +1,17 @@
 package app_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -238,7 +242,9 @@ func TestBrowserContextReachesAgent(t *testing.T) {
 
 func TestStopDrainsBeforeStoppingServices(t *testing.T) {
 	svc := service.New(service.Name("drain"), service.Address("127.0.0.1:0"))
-	entered, release, shutdown := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	entered, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseRequest := func() { releaseOnce.Do(func() { close(release) }) }
 	a := New(Services(svc), Address("127.0.0.1:0"))
 	a.Init(Web(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/probe" {
@@ -255,31 +261,74 @@ func TestStopDrainsBeforeStoppingServices(t *testing.T) {
 	if err := a.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go func() {
-		probe := &http.Client{Timeout: 50 * time.Millisecond}
-		for {
-			rsp, err := probe.Get("http://" + a.Options().Address + "/probe")
-			if err != nil {
-				close(shutdown)
-				return
-			}
-			_ = rsp.Body.Close()
-			time.Sleep(time.Millisecond)
-		}
-	}()
+	defer a.Stop()
+	defer releaseRequest()
+
+	// Establish an idle HTTP connection before shutdown. Polling with fresh
+	// connections can leave an accepted connection in StateNew, which
+	// net/http may wait five seconds to close during Shutdown.
+	addr := a.Options().Address
+	probe, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	if err := probe.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(probe, "GET /probe HTTP/1.1\r\nHost: %s\r\n\r\n", addr); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(probe)
+	rsp, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsp.Body.Close()
+	if rsp.StatusCode != http.StatusNoContent || rsp.Close {
+		t.Fatalf("expected an idle keep-alive connection, got %s (close=%t)", rsp.Status, rsp.Close)
+	}
+
+	// Use a separate transport for the blocked request, so the probe cannot
+	// accidentally share its connection or create speculative connections.
+	transport := &http.Transport{DisableKeepAlives: true}
+	defer transport.CloseIdleConnections()
+	httpClient := &http.Client{Transport: transport, Timeout: 10 * time.Second}
 	result := make(chan error, 1)
 	go func() {
-		rsp, err := http.Get("http://" + a.Options().Address)
+		rsp, err := httpClient.Get("http://" + addr)
 		if err == nil {
 			rsp.Body.Close()
+			if rsp.StatusCode != http.StatusNoContent {
+				err = fmt.Errorf("request returned %s", rsp.Status)
+			}
 		}
 		result <- err
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case err := <-result:
+		t.Fatalf("request finished before entering handler: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("request did not enter handler")
+	}
+
+	if err := probe.SetReadDeadline(time.Now().Add(4 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- a.Stop() }()
-	<-shutdown
-	close(release)
+	// Shutdown closes idle connections while the active handler is still
+	// blocked. Observe that event directly without opening any new sockets.
+	if _, err := reader.ReadByte(); !errors.Is(err, io.EOF) {
+		t.Fatalf("idle connection was not closed by shutdown: %v", err)
+	}
+	select {
+	case err := <-stopped:
+		t.Fatalf("Stop returned before the active request was released: %v", err)
+	default:
+	}
+	releaseRequest()
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
