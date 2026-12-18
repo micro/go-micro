@@ -91,62 +91,77 @@ func TestNativeWindowsConsoleChild(t *testing.T) {
 	if err := windows.GetConsoleMode(fd, &before); err != nil {
 		fail("initial mode: %v", err)
 	}
-	terminal, err := newChatTerminal(&readline.Config{Prompt: "probe > "})
+	// Closing before the first read must not start a native console read.
+	early, err := newChatTerminal(&readline.Config{Prompt: "early > "})
 	if err != nil {
-		fail("new terminal: %v", err)
+		fail("early terminal: %v", err)
 	}
-	done := make(chan error, 1)
-	go func() { _, err := terminal.Readline(); done <- err }()
-	select {
-	case <-terminal.input.started:
-	case <-time.After(5 * time.Second):
-		fail("input did not start")
+	if err := early.Close(); err != nil {
+		fail("early close: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var mode uint32
-		if err := windows.GetConsoleMode(fd, &mode); err != nil {
-			fail("raw mode: %v", err)
+	if _, err := early.Readline(); !errors.Is(err, io.EOF) {
+		fail("read after early close: %v", err)
+	}
+	// Repeat on the same real console to catch residual readers consuming
+	// subsequent sessions' input or retaining thread handles.
+	for session := 0; session < 3; session++ {
+		terminal, err := newChatTerminal(&readline.Config{Prompt: "probe > "})
+		if err != nil {
+			fail("new terminal: %v", err)
+		}
+		done := make(chan error, 1)
+		go func() { _, err := terminal.Readline(); done <- err }()
+		select {
+		case <-terminal.input.started:
+		case <-time.After(5 * time.Second):
+			fail("input did not start")
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			var mode uint32
+			if err := windows.GetConsoleMode(fd, &mode); err != nil {
+				fail("raw mode: %v", err)
+			}
+			stack := make([]byte, 1<<20)
+			n := runtime.Stack(stack, true)
+			if mode&windows.ENABLE_LINE_INPUT == 0 && bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) {
+				break
+			}
+			if time.Now().After(deadline) {
+				fail("raw console read not observed")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		closed := make(chan error, 1)
+		go func() { closed <- terminal.Close() }()
+		select {
+		case err := <-closed:
+			if err != nil {
+				fail("close: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			fail("close blocked")
+		}
+		select {
+		case err := <-done:
+			if !errors.Is(err, io.EOF) {
+				fail("read error: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			fail("read did not finish")
+		}
+		var after uint32
+		if err := windows.GetConsoleMode(fd, &after); err != nil {
+			fail("restored mode: %v", err)
+		}
+		if before != after {
+			fail("console mode %x -> %x", before, after)
 		}
 		stack := make([]byte, 1<<20)
 		n := runtime.Stack(stack, true)
-		if mode&windows.ENABLE_LINE_INPUT == 0 && bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) {
-			break
+		if bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) {
+			fail("underlying RawReader remains blocked after Close")
 		}
-		if time.Now().After(deadline) {
-			fail("raw console read not observed")
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
-	closed := make(chan error, 1)
-	go func() { closed <- terminal.Close() }()
-	select {
-	case err := <-closed:
-		if err != nil {
-			fail("close: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		fail("close blocked")
-	}
-	select {
-	case err := <-done:
-		if !errors.Is(err, io.EOF) {
-			fail("read error: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		fail("read did not finish")
-	}
-	var after uint32
-	if err := windows.GetConsoleMode(fd, &after); err != nil {
-		fail("restored mode: %v", err)
-	}
-	if before != after {
-		fail("console mode %x -> %x", before, after)
-	}
-	stack := make([]byte, 1<<20)
-	n := runtime.Stack(stack, true)
-	if bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) {
-		report("underlying RawReader remains blocked until input or process exit")
-	}
-	report("PASS: native console cancellation and exact restoration")
+	report("PASS: early close and three native console cancellations with exact restoration and no remaining RawReader")
 }

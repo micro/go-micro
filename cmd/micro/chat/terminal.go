@@ -3,14 +3,11 @@ package chat
 import (
 	"errors"
 	"io"
-	"os"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
 
 	"github.com/chzyer/readline"
-	"github.com/muesli/cancelreader"
 )
 
 // terminalInput provides a startup barrier for readline v1.5.1: its terminal
@@ -50,19 +47,11 @@ func newChatTerminal(cfg *readline.Config) (terminal *chatTerminal, err error) {
 			terminal.restore = restore
 		}
 	}()
-	// Use a pollable reader on Unix, so cancellation does not leave a goroutine
-	// blocked on stdin. Preserve readline's console input behavior on Windows
-	// and on platforms where the pollable reader is unavailable.
-	switch runtime.GOOS {
-	case "linux", "darwin", "freebsd", "netbsd", "openbsd", "dragonfly":
-		if f, ok := readline.Stdin.(*os.File); ok {
-			if reader, err := cancelreader.NewReader(f); err == nil {
-				return newChatTerminalWithInput(cfg, reader, func() { reader.Cancel() })
-			}
-		}
+	reader, cancel, err := newChatInput()
+	if err != nil {
+		return nil, err
 	}
-	reader := readline.NewCancelableStdin(readline.Stdin)
-	return newChatTerminalWithInput(cfg, reader, func() { _ = reader.Close() })
+	return newChatTerminalWithInput(cfg, reader, cancel)
 }
 
 // Bound retries if a terminal ioctl is interrupted by a signal.
