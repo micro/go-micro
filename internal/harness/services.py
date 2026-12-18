@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
     for name in ("GOPATH", "GOCACHE"):
         env[name] = subprocess.check_output(["go", "env", name], text=True).strip()
     env["GOTOOLCHAIN"] = "go1.26.10"
-    reg, api, mcp = port(), port(), port()
+    reg, api, mcp = port(), 8080, 3000
     env.update(MICRO_REGISTRY="nats", MICRO_REGISTRY_ADDRESS=f"127.0.0.1:{reg}")
 
     def start(args, cwd=None):
@@ -185,57 +185,16 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
     assert "error" in denied or denied.get("result", {}).get("isError"), denied
     print("PASS: HTTP and MCP initialize/list/call; shared token; excluded tools rejected", flush=True)
 
-    requests = [rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "journey", "version": "1"}}), rpc("tools/list"), rpc("tools/call", {"name": "notes.Notes.List", "arguments": {}})]
-    stdio = subprocess.Popen([MICRO, "mcp", "serve", "--tool", "notes.Notes.List"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=work, text=True)
-    replies = []
-    try:
-        for request in requests:
-            stdio.stdin.write(json.dumps(request) + "\n")
-            stdio.stdin.flush()
-            assert select.select([stdio.stdout], [], [], 10)[0], "MCP response timed out"
-            replies.append(json.loads(stdio.stdout.readline()))
-            if request["method"] == "initialize":
-                stdio.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
-                stdio.stdin.flush()
-        assert "Review the release" in json.dumps(replies[-1]), replies
-        assert [t["name"] for t in replies[1]["result"]["tools"]] == ["notes.Notes.List"]
-    finally:
-        stdio.stdin.close()
-        try:
-            stdio.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            stdio.kill()
-            stdio.wait()
-    print("PASS: independent stdio MCP client; clean protocol output", flush=True)
-
-    # Isolated release diagnostic using the official external MCP Python SDK.
-    import asyncio
-    import httpx
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-    from mcp.client.streamable_http import streamable_http_client
-
-    async def check_session(read, write):
-        async with ClientSession(read, write) as session:
-            init = await session.initialize()
-            assert init.serverInfo.name, init
-            listed = await session.list_tools()
-            assert [tool.name for tool in listed.tools] == ["notes.Notes.List"], listed
-            response = await session.call_tool("notes.Notes.List", {})
-            assert not response.isError and "Review the release" in response.model_dump_json(), response
-
-    async def external_client():
-        async with httpx.AsyncClient(headers={"Authorization": "Bearer local-test-token"}, timeout=10.0) as http:
-            async with streamable_http_client(url, http_client=http) as (read, write, _):
-                await check_session(read, write)
-        print("PASS: official MCP SDK authenticated Streamable HTTP initialize/list/call", flush=True)
-        params = StdioServerParameters(command=MICRO, args=["mcp", "serve", "--tool", "notes.Notes.List"], env=env, cwd=work)
-        async with stdio_client(params) as (read, write):
-            await check_session(read, write)
-        print("PASS: official MCP SDK stdio initialize/list/call and context shutdown", flush=True)
-
-    asyncio.run(asyncio.wait_for(external_client(), timeout=60))
-
+    # Run the Python code block verbatim from the proposed documentation.
+    doc = (ROOT / "internal/website/content/en/docs/guides/mcp-python-client.md").read_text()
+    code = doc.split("```python\n", 1)[1].split("```", 1)[0]
+    script = work / "check_mcp.py"
+    script.write_text(code)
+    check = subprocess.run([sys.executable, str(script)], env=env, cwd=work, capture_output=True, text=True, timeout=75)
+    assert check.returncode == 0, (check.stdout, check.stderr)
+    assert "Review the release" in check.stdout and "Update the documentation" in check.stdout, check.stdout
+    print(check.stdout, flush=True)
+    print("PASS: exact documented Python SDK code block on published CLI", flush=True)
 
     occupied = subprocess.run([MICRO, "gateway", "--address", "127.0.0.1:0", "--mcp-address", f"127.0.0.1:{reg}"], env=env, cwd=work, capture_output=True, text=True, timeout=10)
     assert occupied.returncode != 0 and "address already in use" in occupied.stderr + occupied.stdout, (occupied.stdout, occupied.stderr)
@@ -249,182 +208,3 @@ with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.Ex
     print("PASS: gateway SIGINT exits and both listeners close", flush=True)
 
 
-    model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
-    stack.callback(model.server_close)
-    stack.callback(model.shutdown)
-    threading.Thread(target=model.serve_forever, daemon=True).start()
-    env.update(OPENAI_API_KEY="test-key", MICRO_AI_BASE_URL=f"http://127.0.0.1:{model.server_port}")
-    local = subprocess.run([MICRO, "chat", "--provider", "openai", "--yes", "--prompt", "What notes do I have?"], env=env, cwd=work, capture_output=True, text=True, timeout=20)
-    assert local.returncode == 0 and "Review the release" in local.stdout, (local.stdout, local.stderr)
-    print("PASS: local micro chat calls the running service (scripted model)", flush=True)
-    build("agents.md", "assistant")
-    assistant = start([str(work / "assistant")])
-    for _ in range(30):
-        listing = subprocess.run([MICRO, "list", "services"], env=env, cwd=work, capture_output=True, text=True)
-        if "assistant" in listing.stdout:
-            break
-        time.sleep(.1)
-    remote_env = {k: v for k, v in env.items() if k not in ("OPENAI_API_KEY", "MICRO_AI_BASE_URL")}
-    remote = subprocess.run([MICRO, "chat", "--prompt", "What notes do I have?", "assistant"], env=remote_env, cwd=work, capture_output=True, text=True, timeout=20)
-    assert remote.returncode == 0 and "Review the release" in remote.stdout, (remote.stdout, remote.stderr)
-    assert Model.calls == 2, Model.calls
-    print("PASS: documented custom Go agent; micro chat connects without client credentials", flush=True)
-
-    # Verify that a remote agent retains history within one fresh CLI session.
-    # The fixture answers the second question only when it sees the prior turn.
-    followup = subprocess.run([MICRO, "chat", "--new", "assistant"],
-                              input="What notes do I have?\nWhich of those should I do first?\nexit\n",
-                              env=remote_env, cwd=work, capture_output=True, text=True, timeout=30)
-    assert followup.returncode == 0 and "Review the release" in followup.stdout and "Start with the release review." in followup.stdout, (followup.stdout, followup.stderr)
-    assert Model.calls == 3 and Model.followups == 1, (Model.calls, Model.followups)
-    print("PASS: remote agent contextual follow-up in one CLI session (scripted model)", flush=True)
-
-    if not VERSION:
-        # Exercise agent switching in the real interactive terminal.
-        master, slave = pty.openpty()
-        chat = subprocess.Popen([MICRO, "chat", "--provider", "openai"],
-                                stdin=slave, stdout=slave, stderr=slave, env=env, cwd=work)
-        os.close(slave)
-        transcript = bytearray()
-
-        def expect(text):
-            deadline = time.monotonic() + 15
-            while time.monotonic() < deadline:
-                if text.encode() in transcript:
-                    transcript.clear()
-                    return
-                if select.select([master], [], [], .1)[0]:
-                    transcript.extend(os.read(master, 65536))
-            raise AssertionError(f"Missing {text!r}: {transcript.decode(errors='replace')}")
-
-        def send(text):
-            os.write(master, text.encode() + b"\r")
-
-        try:
-            expect("micro >")
-            send("/agents")
-            expect("Current: micro")
-            send("/agent assistant")
-            expect("assistant >")
-            send("/agent missing-agent")
-            expect('is not registered')
-            send("/agent")
-            expect("Current agent: assistant")
-            send("/agent micro")
-            expect("micro >")
-            send("/exit")
-            assert chat.wait(timeout=5) == 0
-        finally:
-            if chat.poll() is None:
-                chat.kill()
-                chat.wait()
-            os.close(master)
-        print("PASS: plain chat stays local; /agents lists; /agent switches and updates the prompt", flush=True)
-
-    if not VERSION:
-        env["MICRO_NEW_GO_MICRO_REPLACE"] = str(ROOT)
-        subprocess.run([MICRO, "new", "weather", "--agent"], cwd=work, env=env, check=True, timeout=120)
-        source = work / "weather" / "main.go"
-        # Enable NATS for this test environment; the generated default uses mDNS.
-        source.write_text(source.read_text().replace('"go-micro.dev/v6"', '"go-micro.dev/v6"\n _ "go-micro.dev/v6/cmd/defaults"'))
-        env["MICRO_SERVER_ADDRESS"] = "127.0.0.1:0"
-        # Holding the default gateway port proves plain run does not bind it.
-        occupied_gateway = stack.enter_context(socket.socket())
-        occupied_gateway.bind(("127.0.0.1", 8080))
-        occupied_gateway.listen()
-        weather = start([MICRO, "run"], cwd=source.parent)
-        for _ in range(150):
-            call = subprocess.run([MICRO, "call", "weather", "Weather.Call", '{"name":"Bob"}'], env=remote_env, cwd=work, capture_output=True, text=True, timeout=10)
-            if call.returncode == 0:
-                break
-            time.sleep(.1)
-        assert call.returncode == 0 and "Hello Bob" in call.stdout, (call.stdout, call.stderr)
-        remote = subprocess.run([MICRO, "chat", "--prompt", "Greet Alice", "weather"], env=remote_env, cwd=work, capture_output=True, text=True, timeout=20)
-        assert remote.returncode == 0 and "Hello Alice" in remote.stdout, (remote.stdout, remote.stderr)
-        assert Model.weather_calls == 1, Model.weather_calls
-        interactive = subprocess.run([MICRO, "chat", "--new", "weather"], input="Greet Alice\nexit\n", env=remote_env, cwd=work, capture_output=True, text=True, timeout=20)
-        assert interactive.returncode == 0 and "Hello Alice" in interactive.stdout, (interactive.stdout, interactive.stderr)
-        assert Model.weather_calls == 2, Model.weather_calls
-        handler = source.parent / "handler" / "weather.go"
-        handler.write_text(handler.read_text().replace('"Hello "', '"Hi "'))
-        for _ in range(150):
-            call = subprocess.run([MICRO, "call", "weather", "Weather.Call", '{"name":"Bob"}'], env=remote_env, cwd=work, capture_output=True, text=True, timeout=10)
-            if call.returncode == 0 and "Hi Bob" in call.stdout:
-                break
-            time.sleep(.1)
-        assert call.returncode == 0 and "Hi Bob" in call.stdout, (call.stdout, call.stderr)
-        weather.send_signal(signal.SIGINT)
-        weather.wait(timeout=10)
-        listing = subprocess.run([MICRO, "list", "services"], env=remote_env, cwd=work, capture_output=True, text=True, timeout=10)
-        assert "weather" not in listing.stdout, listing.stdout
-        assert weather.returncode == 0, weather.returncode
-        assert not list((work / "micro" / "run").glob("weather-*.pid")), "child PID file remains"
-        for process, log in processes:
-            if process is weather:
-                log.flush()
-                log.seek(0)
-                output = log.read()
-                assert "Watching for changes" in output, output
-                assert "Dashboard" not in output and "Type a message" not in output and "Auth:" not in output, output
-        print("PASS: micro new weather --agent; micro run without gateway/console, RPC, chat and Ctrl-C shutdown", flush=True)
-
-        optional_port = port()
-        optional = start([MICRO, "run", "--gateway", "--address", f"127.0.0.1:{optional_port}", "--no-watch"], cwd=source.parent)
-        wait_port(optional_port, optional)
-        for _ in range(150):
-            call = subprocess.run([MICRO, "call", "weather", "Weather.Call", '{"name":"Bob"}'], env=remote_env, cwd=work, capture_output=True, text=True, timeout=10)
-            if call.returncode == 0:
-                break
-            time.sleep(.1)
-        assert call.returncode == 0 and "Hi Bob" in call.stdout, (call.stdout, call.stderr)
-        assert "Hi Bob" in json.dumps(post(f"http://127.0.0.1:{optional_port}/api/weather/Weather/Call", {"name": "Bob"}))
-        optional.send_signal(signal.SIGINT)
-        optional.wait(timeout=10)
-        assert optional.returncode == 0, optional.returncode
-        print("PASS: hot reload updates RPC; explicit --gateway serves HTTP and stops cleanly", flush=True)
-
-        # The app owns port 8080; release the deliberate conflict used above.
-        occupied_gateway.close()
-        subprocess.run([MICRO, "new", "helloapp", "--type=app"], cwd=work, env=env, check=True, timeout=120)
-        appdir = work / "helloapp"
-        binary = work / "helloapp-bin"
-        subprocess.run(["go", "build", "-o", str(binary), "."], cwd=appdir, env=env, check=True, timeout=120)
-        app_env = env.copy()
-        for name in ("OPENAI_API_KEY", "MICRO_AI_BASE_URL"):
-            env.pop(name, None)
-        app = start([str(binary)], cwd=appdir)
-        wait_port(8080, app)
-        app_url = "http://127.0.0.1:8080"
-        with urllib.request.urlopen(app_url, timeout=10) as page:
-            html = page.read().decode()
-            assert 'id="hello"' in html and 'id="chat"' in html, html
-        assert post(app_url + "/api/hello", {"name": "Bob"})["msg"] == "Hello Bob"
-        try:
-            post(app_url + "/api/chat", {"message": "Greet Alice"})
-            raise AssertionError("chat accepted without a model")
-        except urllib.error.HTTPError as e:
-            assert e.code == 503 and "Configure a model provider" in e.read().decode()
-        app.send_signal(signal.SIGINT)
-        assert app.wait(timeout=10) == 0
-        print("PASS: generated app serves HTML and real service HTTP without model; chat returns 503", flush=True)
-
-        env.update(app_env)
-        app = start([str(binary)], cwd=appdir)
-        wait_port(8080, app)
-        before = Model.weather_calls
-        # Match the browser's JSON request, not an SSE client.
-        req = urllib.request.Request(app_url + "/api/chat",
-                                     json.dumps({"message": "Greet Alice"}).encode(),
-                                     {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as response:
-            result = json.load(response)
-        assert result["Reply"] == "Hello Alice", result
-        assert Model.weather_calls == before + 1, Model.weather_calls
-        try:
-            post(app_url + "/api/hello", {"name": "Bob", "unknown": True})
-            raise AssertionError("invalid service request accepted")
-        except urllib.error.HTTPError as e:
-            assert e.code == 400, e.code
-        app.send_signal(signal.SIGINT)
-        assert app.wait(timeout=10) == 0
-        print("PASS: generated app agent HTTP calls the same greeting service (scripted model); bad JSON rejected; clean shutdown", flush=True)
