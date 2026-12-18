@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 877356acdde74888e50b4c802a23d68cb53d1d61
+          ref: 484d58d3170ecb97e16b50f2e39b9b26f59f7515
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
@@ -25,7 +25,7 @@ jobs:
       - name: Create local-only candidate tag
         run: |
           set -eux
-          test "$(git rev-parse HEAD)" = "877356acdde74888e50b4c802a23d68cb53d1d61"
+          test "$(git rev-parse HEAD)" = "484d58d3170ecb97e16b50f2e39b9b26f59f7515"
           test -z "$(git status --porcelain)"
           git tag v6.19.0
       - name: Build release archives without publishing
@@ -166,7 +166,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 877356acdde74888e50b4c802a23d68cb53d1d61
+          ref: 484d58d3170ecb97e16b50f2e39b9b26f59f7515
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
         with:
@@ -185,7 +185,7 @@ jobs:
 
           root = pathlib.Path.cwd()
           artifacts = root / "native-candidate"
-          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "877356acdde74888e50b4c802a23d68cb53d1d61"
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "484d58d3170ecb97e16b50f2e39b9b26f59f7515"
           windows = platform.system() == "Windows"
           arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
           target = f"micro_windows_{arch}.zip" if windows else f"micro_darwin_{arch}.tar.gz"
@@ -233,7 +233,7 @@ jobs:
                   print(version, flush=True)
                   assert "6.19.0" in version
                   metadata = subprocess.check_output(["go", "version", "-m", str(exe)], env=env, text=True, timeout=20)
-                  assert "877356acdde74888e50b4c802a23d68cb53d1d61" in metadata, metadata
+                  assert "484d58d3170ecb97e16b50f2e39b9b26f59f7515" in metadata, metadata
                   subprocess.run([str(exe), "new", "hello"], cwd=base, env=env, check=True, timeout=240)
                   project = base / "hello"
                   module = json.loads(subprocess.check_output(["go", "list", "-m", "-json", "go-micro.dev/v6"], cwd=project, env=env, text=True, timeout=60))
@@ -282,7 +282,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 877356acdde74888e50b4c802a23d68cb53d1d61
+          ref: 484d58d3170ecb97e16b50f2e39b9b26f59f7515
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
         with:
@@ -301,7 +301,7 @@ jobs:
 
           root = pathlib.Path.cwd()
           artifacts = root / "native-candidate"
-          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "877356acdde74888e50b4c802a23d68cb53d1d61"
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "484d58d3170ecb97e16b50f2e39b9b26f59f7515"
           windows = platform.system() == "Windows"
           arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
           target = f"micro_windows_{arch}.zip" if windows else f"micro_darwin_{arch}.tar.gz"
@@ -349,7 +349,7 @@ jobs:
                   print(version, flush=True)
                   assert "6.19.0" in version
                   metadata = subprocess.check_output(["go", "version", "-m", str(exe)], env=env, text=True, timeout=20)
-                  assert "877356acdde74888e50b4c802a23d68cb53d1d61" in metadata, metadata
+                  assert "484d58d3170ecb97e16b50f2e39b9b26f59f7515" in metadata, metadata
                   subprocess.run([str(exe), "new", "hello"], cwd=base, env=env, check=True, timeout=240)
                   project = base / "hello"
                   module = json.loads(subprocess.check_output(["go", "list", "-m", "-json", "go-micro.dev/v6"], cwd=project, env=env, text=True, timeout=60))
