@@ -83,15 +83,7 @@ func (p *pool) Get(addr string, opts ...transport.DialOption) (Conn, error) {
 
 		// If conn is old kill it and move on
 		if d := time.Since(conn.Created()); d > p.ttl {
-			if err := conn.close(); err != nil {
-				p.mu.Unlock()
-				c, errConn := p.newConn(addr, opts)
-				if errConn != nil {
-					return nil, errConn
-				}
-				return c, err
-			}
-
+			_ = conn.close()
 			continue
 		}
 
@@ -142,7 +134,7 @@ func (p *pool) Release(conn Conn, err error) error {
 }
 
 func (p *poolConn) close() error {
-	ch := make(chan error)
+	ch := make(chan error, 1)
 	go func() {
 		defer close(ch)
 		ch <- p.Client.Close()
