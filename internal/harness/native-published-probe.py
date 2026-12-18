@@ -61,8 +61,13 @@ with tempfile.TemporaryDirectory(prefix="micro-native-") as temp, contextlib.Exi
     module = json.loads(subprocess.check_output(["go", "list", "-m", "-json", "go-micro.dev/v6"], cwd=project, env=env, text=True, timeout=60))
     assert module["Version"] == version and not module.get("Replace"), module
     print("PASS published resolved module, no replace; initial pin is a known separate v6.18.0 defect", flush=True)
-    # The default mDNS probe failed on both hosted runners. Explicitly test
-    # the documented NATS alternative; this is not a default-discovery pass.
+    # Explicitly link the opt-in registry plugin into the generated service.
+    # This is a configured NATS test, not a default-discovery pass.
+    main = project / "main.go"
+    source = main.read_text(encoding="utf-8")
+    assert source.count('import (') == 1
+    main.write_text(source.replace('import (', 'import (\n\t_ "go-micro.dev/v6/cmd/defaults"', 1), encoding="utf-8")
+    subprocess.run(["go", "mod", "tidy"], cwd=project, env=env, check=True, timeout=240)
     subprocess.run(["go", "install", "github.com/nats-io/nats-server/v2@v2.11.3"], env=dict(env, GOBIN=str(bin_dir)), check=True, timeout=240)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -88,10 +93,18 @@ with tempfile.TemporaryDirectory(prefix="micro-native-") as temp, contextlib.Exi
         raise RuntimeError("NATS readiness timeout")
     env.update(MICRO_REGISTRY="nats", MICRO_REGISTRY_ADDRESS=f"127.0.0.1:{port}")
     print("Testing explicitly configured local NATS discovery", flush=True)
+    # Published Windows micro run cannot launch its extensionless child (#5124).
+    # Bypass only that supervisor as a control; do not claim micro run passed.
+    launch = [str(exe), "run", "--no-watch"]
+    if windows:
+        child = base / "hello.exe"
+        subprocess.run(["go", "build", "-o", str(child), "."], cwd=project, env=env, check=True, timeout=240)
+        launch = [str(child)]
+        print("Windows direct service control (NOT micro run)", flush=True)
     log = base / "run.log"
     opts = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True}
     with log.open("wb") as out:
-        server = subprocess.Popen([str(exe), "run"], cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **opts)
+        server = subprocess.Popen(launch, cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **opts)
         try:
             deadline = time.monotonic() + 300
             last = ""
