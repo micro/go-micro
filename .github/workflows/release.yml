@@ -1,4 +1,4 @@
-name: Native candidate default discovery diagnostic (no publication)
+name: macOS candidate multicast isolation (no publication)
 on:
   push:
     branches:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -141,3 +141,66 @@ jobs:
               print("PASS candidate native default supervisor graceful shutdown and deregistration", flush=True)
           PY
           python "$RUNNER_TEMP/native-candidate.py"
+      - name: Diagnose macOS multicast transport and registry after RPC failure
+        if: failure()
+        shell: bash
+        run: |
+          set -eu
+          ifconfig
+          route -n get 224.0.0.251 || true
+          cat > "$RUNNER_TEMP/multicast-probe.go" <<'GO'
+          package main
+
+          import (
+              "fmt"
+              "net"
+              "time"
+              "golang.org/x/net/ipv4"
+          )
+
+          func probe(bind string, iface *net.Interface, explicit bool) {
+              group := net.ParseIP("224.0.0.251")
+              fmt.Printf("bind=%s join=%s explicit-send=%v: ", bind, iface.Name, explicit)
+              r, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(bind)})
+              if err != nil { fmt.Println("bind:", err); return }
+              defer r.Close()
+              if err := ipv4.NewPacketConn(r).JoinGroup(iface, &net.UDPAddr{IP: group}); err != nil { fmt.Println("join:", err); return }
+              s, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+              if err != nil { fmt.Println("sender bind:", err); return }
+              defer s.Close()
+              p := ipv4.NewPacketConn(s)
+              if err := p.SetMulticastLoopback(true); err != nil { fmt.Println("loopback:", err); return }
+              if explicit {
+                  if err := p.SetMulticastInterface(iface); err != nil { fmt.Println("interface:", err); return }
+              }
+              dest := &net.UDPAddr{IP: group, Port: r.LocalAddr().(*net.UDPAddr).Port}
+              if _, err := s.WriteToUDP([]byte("go-micro-multicast-probe"), dest); err != nil { fmt.Println("send:", err); return }
+              if err := r.SetReadDeadline(time.Now().Add(time.Second)); err != nil { fmt.Println("deadline:", err); return }
+              buf := make([]byte, 128)
+              n, from, err := r.ReadFromUDP(buf)
+              if err != nil { fmt.Println("receive:", err); return }
+              fmt.Printf("received %q from %s\n", buf[:n], from)
+          }
+
+          func main() {
+              interfaces, err := net.Interfaces()
+              if err != nil { panic(err) }
+              for _, iface := range interfaces {
+                  if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 { continue }
+                  addrs, err := iface.Addrs()
+                  fmt.Printf("interface %s flags=%s addresses=%v err=%v\n", iface.Name, iface.Flags, addrs, err)
+                  hasIPv4 := false
+                  for _, addr := range addrs {
+                      ip, _, err := net.ParseCIDR(addr.String())
+                      if err == nil && ip.To4() != nil { hasIPv4 = true }
+                  }
+                  if !hasIPv4 { continue }
+                  for _, bind := range []string{"224.0.0.0", "0.0.0.0", "224.0.0.251"} {
+                      probe(bind, &iface, false)
+                      probe(bind, &iface, true)
+                  }
+              }
+          }
+          GO
+          go run "$RUNNER_TEMP/multicast-probe.go"
+          go test -v -count=1 -timeout=60s ./registry -run '^TestMDNS$'
