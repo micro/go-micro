@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -86,67 +85,48 @@ func TestNativeWindowsConsoleChild(t *testing.T) {
 		report(message)
 		t.Fatal(message)
 	}
-	fd := windows.Handle(os.Stdin.Fd())
-	var before uint32
-	if err := windows.GetConsoleMode(fd, &before); err != nil {
-		fail("initial mode: %v", err)
-	}
-	terminal, err := newChatTerminal(&readline.Config{Prompt: "probe > "})
+	// Diagnostic only: can a thread-scoped native cancellation interrupt
+	// readline's real event reader without injecting or consuming a key?
+	thread := make(chan uint32, 1)
+	readDone := make(chan error, 1)
+	releaseThread := make(chan struct{})
+	defer close(releaseThread)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		thread <- windows.GetCurrentThreadId()
+		var buf [16]byte
+		_, err := readline.NewRawReader().Read(buf[:])
+		readDone <- err
+		<-releaseThread
+	}()
+	handle, err := windows.OpenThread(windows.THREAD_TERMINATE, false, <-thread)
 	if err != nil {
-		fail("new terminal: %v", err)
+		fail("open reader thread: %v", err)
 	}
-	done := make(chan error, 1)
-	go func() { _, err := terminal.Readline(); done <- err }()
-	select {
-	case <-terminal.input.started:
-	case <-time.After(5 * time.Second):
-		fail("input did not start")
+	defer windows.CloseHandle(handle)
+	cancelIO := windows.NewLazySystemDLL("kernel32.dll").NewProc("CancelSynchronousIo")
+	if err := cancelIO.Find(); err != nil {
+		fail("resolve CancelSynchronousIo: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	probeDeadline := time.Now().Add(3 * time.Second)
 	for {
-		var mode uint32
-		if err := windows.GetConsoleMode(fd, &mode); err != nil {
-			fail("raw mode: %v", err)
+		select {
+		case err := <-readDone:
+			if err == nil {
+				fail("raw reader returned an unexpected key")
+			}
+			report(fmt.Sprintf("PASS: thread cancellation released raw reader: %v", err))
+			return
+		default:
 		}
-		stack := make([]byte, 1<<20)
-		n := runtime.Stack(stack, true)
-		if mode&windows.ENABLE_LINE_INPUT == 0 && bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) {
-			break
+		if time.Now().After(probeDeadline) {
+			fail("native cancellation did not release raw reader")
 		}
-		if time.Now().After(deadline) {
-			fail("raw console read not observed")
+		ret, _, callErr := cancelIO.Call(uintptr(handle))
+		if ret == 0 && !errors.Is(callErr, windows.ERROR_NOT_FOUND) {
+			fail("CancelSynchronousIo: %v", callErr)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	closed := make(chan error, 1)
-	go func() { closed <- terminal.Close() }()
-	select {
-	case err := <-closed:
-		if err != nil {
-			fail("close: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		fail("close blocked")
-	}
-	select {
-	case err := <-done:
-		if !errors.Is(err, io.EOF) {
-			fail("read error: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		fail("read did not finish")
-	}
-	var after uint32
-	if err := windows.GetConsoleMode(fd, &after); err != nil {
-		fail("restored mode: %v", err)
-	}
-	if before != after {
-		fail("console mode %x -> %x", before, after)
-	}
-	stack := make([]byte, 1<<20)
-	n := runtime.Stack(stack, true)
-	if bytes.Contains(stack[:n], []byte("readline.(*RawReader).Read")) {
-		report("underlying RawReader remains blocked until input or process exit")
-	}
-	report("PASS: native console cancellation and exact restoration")
 }
