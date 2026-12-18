@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -52,6 +53,16 @@ const colorReset = "\033[0m"
 
 func colorFor(idx int) string {
 	return colors[idx%len(colors)]
+}
+
+// serviceBinaryPath names a native executable. Windows os/exec requires
+// a recognized executable extension even when passed an absolute path.
+func serviceBinaryPath(dir, name, hash string) string {
+	base := name + "-" + hash
+	if runtime.GOOS == "windows" {
+		base += ".exe"
+	}
+	return filepath.Join(dir, base)
 }
 
 // serviceProcess tracks a running service
@@ -309,7 +320,7 @@ func Run(c *cli.Context) error {
 			sp := &serviceProcess{
 				name:    svc.Name,
 				dir:     absSvcDir,
-				binPath: filepath.Join(binDir, svc.Name+"-"+hash),
+				binPath: serviceBinaryPath(binDir, svc.Name, hash),
 				pidFile: filepath.Join(runDir, svc.Name+"-"+hash+".pid"),
 				logFile: filepath.Join(logsDir, svc.Name+"-"+hash+".log"),
 				color:   colorFor(i),
@@ -352,7 +363,7 @@ func Run(c *cli.Context) error {
 			sp := &serviceProcess{
 				name:    name,
 				dir:     absSvcDir,
-				binPath: filepath.Join(binDir, name+"-"+hash),
+				binPath: serviceBinaryPath(binDir, name, hash),
 				pidFile: filepath.Join(runDir, name+"-"+hash+".pid"),
 				logFile: filepath.Join(logsDir, name+"-"+hash+".log"),
 				color:   colorFor(i),
@@ -572,7 +583,7 @@ func discoverNewServices(baseDir string, known map[string]*serviceProcess, binDi
 		sp := &serviceProcess{
 			name:    name,
 			dir:     absSvcDir,
-			binPath: filepath.Join(binDir, name+"-"+hash),
+			binPath: serviceBinaryPath(binDir, name, hash),
 			pidFile: filepath.Join(runDir, name+"-"+hash+".pid"),
 			logFile: filepath.Join(logsDir, name+"-"+hash+".log"),
 			color:   colorFor(colorOffset + len(newSvcs)),
