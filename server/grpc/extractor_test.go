@@ -10,9 +10,15 @@ import (
 
 type testHandler struct{}
 
-type testRequest struct{}
+type testRequest struct {
+	ID     string `json:"id" description:"Account ID"`
+	Cursor string `json:",omitempty" description:"Next page"`
+	Hidden string `json:"-" description:"Hidden"`
+}
 
-type testResponse struct{}
+type testResponse struct {
+	Value string `json:"value" description:"Response only"`
+}
 
 func (t *testHandler) Test(ctx context.Context, req *testRequest, rsp *testResponse) error {
 	return nil
@@ -36,6 +42,13 @@ func TestExtractEndpoint(t *testing.T) {
 
 	if endpoints[0].Name != "Test" {
 		t.Errorf("Expected handler Test, got %s", endpoints[0].Name)
+	}
+
+	if got := endpoints[0].Metadata; !reflect.DeepEqual(got, map[string]string{
+		"request.description.id":     "Account ID",
+		"request.description.Cursor": "Next page",
+	}) {
+		t.Errorf("unexpected endpoint metadata: %v", got)
 	}
 
 	if endpoints[0].Request == nil {

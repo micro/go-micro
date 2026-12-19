@@ -33,6 +33,7 @@ import (
 	"go-micro.dev/v6/client"
 	"go-micro.dev/v6/codec/bytes"
 	"go-micro.dev/v6/gateway/schema"
+	"go-micro.dev/v6/internal/toolmeta"
 	"go-micro.dev/v6/metadata"
 	"go-micro.dev/v6/registry"
 	"go-micro.dev/v6/selector"
@@ -365,7 +366,7 @@ func (s *Server) discoverServices() error {
 		for _, f := range ep.Request {
 			props[f.Name] = map[string]any{
 				"type":        schema.JSONType(f.Type),
-				"description": fmt.Sprintf("%s field", f.Name),
+				"description": toolmeta.FieldDescription(ep.Metadata, f.Name, fmt.Sprintf("%s field", f.Name)),
 			}
 		}
 		inputSchema["properties"] = props
