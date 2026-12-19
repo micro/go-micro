@@ -440,3 +440,76 @@ func TestCloud_GenerateSumsUsageAcrossToolRounds(t *testing.T) {
 		t.Fatalf("usage=%+v want %+v", resp.Usage, want)
 	}
 }
+
+func TestNative_GenerateToolRoundFollowUpError(t *testing.T) {
+	callCount := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		callCount++
+		if callCount == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"message":{"role":"assistant","tool_calls":[{"function":{"name":"search","arguments":{}}}]},"done":true,"prompt_eval_count":10,"eval_count":5}`))
+			return
+		}
+		http.Error(w, "upstream down", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	executed := 0
+	p := NewProvider(model.WithBaseURL(srv.URL), model.WithToolHandler(func(_ context.Context, call model.ToolCall) model.ToolResult {
+		executed++
+		return model.ToolResult{ID: call.ID, Content: "ok"}
+	}))
+	_, err := p.Generate(context.Background(), &model.Request{
+		Prompt: "Search",
+		Tools:  []model.Tool{{Name: "search"}},
+	})
+	if executed != 1 {
+		t.Fatalf("executed %d tools, want 1", executed)
+	}
+	if err == nil || !strings.Contains(err.Error(), "502") {
+		t.Fatalf("expected follow-up HTTP 502 error, got %v", err)
+	}
+}
+
+func TestNative_GenerateSumsUsageAcrossToolRounds(t *testing.T) {
+	callCount := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		callCount++
+		w.Header().Set("Content-Type", "application/json")
+		switch callCount {
+		case 1:
+			_, _ = w.Write([]byte(`{"message":{"role":"assistant","tool_calls":[{"function":{"name":"search","arguments":{}}}]},"done":true,"prompt_eval_count":10,"eval_count":5}`))
+		case 2:
+			_, _ = w.Write([]byte(`{"message":{"role":"assistant","tool_calls":[{"function":{"name":"search","arguments":{}}}]},"done":true,"prompt_eval_count":20,"eval_count":7}`))
+		default:
+			_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"done"},"done":true,"prompt_eval_count":30,"eval_count":9}`))
+		}
+	}))
+	defer srv.Close()
+
+	executed := 0
+	p := NewProvider(model.WithBaseURL(srv.URL), model.WithToolHandler(func(_ context.Context, call model.ToolCall) model.ToolResult {
+		executed++
+		return model.ToolResult{ID: call.ID, Content: "ok"}
+	}))
+	resp, err := p.Generate(context.Background(), &model.Request{
+		Prompt: "Search",
+		Tools:  []model.Tool{{Name: "search"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if executed != 2 || resp.Answer != "done" {
+		t.Fatalf("executed=%d answer=%q", executed, resp.Answer)
+	}
+	want := model.Usage{InputTokens: 60, OutputTokens: 21, TotalTokens: 81}
+	if resp.Usage != want {
+		t.Fatalf("usage=%+v want %+v", resp.Usage, want)
+	}
+}
