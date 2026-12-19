@@ -265,7 +265,10 @@ func (m *fileStore) set(fd *fileHandle, r *Record) error {
 	}
 
 	// marshal the data
-	data, _ := json.Marshal(item)
+	data, err := json.Marshal(item)
+	if err != nil {
+		return err
+	}
 
 	return fd.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(dataBucket))
