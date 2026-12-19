@@ -144,21 +144,9 @@ jobs:
           test "$ok" = true
           echo "PASS: candidate installed CLI, real separate-process service RPC; unpublished module proxy fixture"
 
-      - name: Retain only native CLI archives for downstream installation tests
-        uses: actions/upload-artifact@v4
-        with:
-          name: candidate-native-cli
-          path: |
-            dist/micro_darwin_amd64.tar.gz
-            dist/micro_darwin_arm64.tar.gz
-            dist/micro_windows_amd64.zip
-            dist/*_checksums.txt
-          if-no-files-found: error
-          retention-days: 1
 
   native_install:
     name: Native candidate archive installation
-    needs: goreleaser
     strategy:
       fail-fast: false
       matrix:
@@ -170,24 +158,45 @@ jobs:
           - os: windows-latest
             asset: micro_windows_amd64.zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4.4.0
         with:
           ref: 6081932b74d0be553c349d0b43ebd3b4ab6466d6
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/download-artifact@v4
+      - name: Create local-only tag and narrow release targets without changing source
+        shell: bash
+        run: |
+          set -eu
+          git tag v6.19.0 HEAD
+          python - <<'PY'
+          import os, pathlib, platform
+          root = pathlib.Path.cwd()
+          cfg = (root / ".goreleaser.yaml").read_text()
+          osname = {"Windows":"windows", "Darwin":"darwin"}[platform.system()]
+          arch = {"AMD64":"amd64", "x86_64":"amd64", "arm64":"arm64", "ARM64":"arm64"}[platform.machine()]
+          old = "    goos:\n      - linux\n      - windows\n      - darwin\n    goarch:\n      - amd64\n      - arm\n      - arm64\n    goarm:\n      - 7\n    ignore:\n      - goos: windows\n        goarch: arm\n"
+          assert cfg.count(old) == 2
+          cfg = cfg.replace(old, f"    goos:\n      - {osname}\n    goarch:\n      - {arch}\n")
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "candidate-release.yaml"
+          path.write_text(cfg)
+          PY
+          test -z "$(git status --porcelain)"
+      - name: Build native release archives without publishing
+        uses: goreleaser/goreleaser-action@v7.3.0
         with:
-          name: candidate-native-cli
-          path: ${{ runner.temp }}/candidate-native-cli
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean --skip=publish --config "${{ runner.temp }}/candidate-release.yaml"
       - name: Verify checksum and execute archive-installed CLI
         shell: bash
         env:
-          ARCHIVE_DIR: ${{ runner.temp }}/candidate-native-cli
+          ARCHIVE_DIR: dist
           ASSET: ${{ matrix.asset }}
         run: |
           set -eu
@@ -240,5 +249,5 @@ jobs:
               assert "vcs.revision=6081932b74d0be553c349d0b43ebd3b4ab6466d6" in build, "candidate revision mismatch"
               for args in (["new", "--help"], ["run", "--help"], ["call", "--help"]):
                   subprocess.run([str(exe), *args], env=env, check=True, timeout=30)
-              print("PASS native archive installation and CLI execution:", platform.platform(), flush=True)
+              print("PASS native archive installation and CLI execution (native-target release configuration):", platform.platform(), flush=True)
           PY
