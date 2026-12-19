@@ -10,14 +10,12 @@ permissions:
 jobs:
   goreleaser:
     name: One-off candidate archive verification (no publication)
-    # Exact revision already passed in run 50425105500; retry native jobs only.
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 6081932b74d0be553c349d0b43ebd3b4ab6466d6
+          ref: 31986f47a76c3293825417bf4c05139f9250adb0
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
@@ -27,14 +25,14 @@ jobs:
       - name: Create local-only candidate tag
         run: |
           set -eux
-          test "$(git rev-parse HEAD)" = "6081932b74d0be553c349d0b43ebd3b4ab6466d6"
+          test "$(git rev-parse HEAD)" = "31986f47a76c3293825417bf4c05139f9250adb0"
           test -z "$(git status --porcelain)"
           git tag v6.19.0
       - name: Build release archives without publishing
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
-          version: '~> v2'
+          version: 'v2.20.6'
           args: release --clean --skip=publish
       - name: Verify archive, install and exact module requirements
         timeout-minutes: 20
@@ -83,7 +81,7 @@ jobs:
           proxy="$tmp/proxy/go-micro.dev/v6/@v"
           go run "$tmp/proxy.go" "$tmp/source" "$proxy/v6.19.0.zip"
           cp "$tmp/source/go.mod" "$proxy/v6.19.0.mod"
-          printf '{"Version":"v6.19.0","Time":"2026-12-17T00:00:00Z"}\n' > "$proxy/v6.19.0.info"
+          printf '{"Version":"v6.19.0","Time":"2026-12-19T00:00:00Z"}\n' > "$proxy/v6.19.0.info"
           printf 'v6.19.0\n' > "$proxy/list"
           export GOWORK=off
           export GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)"
@@ -164,7 +162,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 6081932b74d0be553c349d0b43ebd3b4ab6466d6
+          ref: 31986f47a76c3293825417bf4c05139f9250adb0
           fetch-depth: 1
           fetch-tags: false
           persist-credentials: false
@@ -172,8 +170,8 @@ jobs:
         shell: bash
         run: |
           set -eu
-          git fetch --no-tags --unshallow origin 6081932b74d0be553c349d0b43ebd3b4ab6466d6 refs/tags/v6.18.0:refs/tags/v6.18.0
-          test "$(git rev-parse HEAD)" = "6081932b74d0be553c349d0b43ebd3b4ab6466d6"
+          git fetch --no-tags --unshallow origin 31986f47a76c3293825417bf4c05139f9250adb0 refs/tags/v6.18.0:refs/tags/v6.18.0
+          test "$(git rev-parse HEAD)" = "31986f47a76c3293825417bf4c05139f9250adb0"
           test "$(git rev-parse --is-shallow-repository)" = false
           git merge-base --is-ancestor v6.18.0 HEAD
       - uses: actions/setup-go@v5.6.0
@@ -221,7 +219,7 @@ jobs:
           import zipfile
 
           root = pathlib.Path.cwd()
-          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "6081932b74d0be553c349d0b43ebd3b4ab6466d6"
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "31986f47a76c3293825417bf4c05139f9250adb0"
           archives = pathlib.Path(os.environ["ARCHIVE_DIR"])
           asset = archives / os.environ["ASSET"]
           checksums = list(archives.glob("*_checksums.txt"))
@@ -260,7 +258,7 @@ jobs:
               # Verify the source revision and the actual scaffold requirement separately.
               mods = [line.split()[2] for line in build.splitlines() if line.split()[:2] == ["mod", "go-micro.dev/v6"]]
               assert mods in (["v6.19.0"], ["v6.19.0+dirty"]), mods
-              assert "vcs.revision=6081932b74d0be553c349d0b43ebd3b4ab6466d6" in build, "candidate revision mismatch"
+              assert "vcs.revision=31986f47a76c3293825417bf4c05139f9250adb0" in build, "candidate revision mismatch"
               for args in (["new", "--help"], ["run", "--help"], ["call", "--help"]):
                   subprocess.run([str(exe), *args], env=env, check=True, timeout=30)
               print("PASS native archive installation and CLI execution (native-target release configuration):", platform.platform(), flush=True)
