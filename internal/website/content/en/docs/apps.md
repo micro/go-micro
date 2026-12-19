@@ -14,7 +14,8 @@ for the services and agents you include.
 
 ## Start with an app
 
-The app starter currently requires the source CLI. From a
+The `app` package and `--type app` scaffold are available on current source,
+not in the published v6.18.0 release. The app starter requires the source CLI. From a
 [Go Micro checkout](https://github.com/micro/go-micro):
 
 ```sh

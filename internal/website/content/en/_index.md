@@ -15,6 +15,7 @@ params:
 <a class="micro-button micro-button-secondary" href="https://github.com/micro/go-micro">GitHub</a>
 </div>
 <p class="micro-caption">Open source · Apache 2.0</p>
+<p class="micro-caption">Services and agents are available in <a href="https://github.com/micro/go-micro/releases/tag/v6.18.0">v6.18.0</a>. The app package and app scaffold are a preview from current source.</p>
 </div>
 <figure class="micro-example" aria-label="Build with Go Micro">
 <div class="micro-example-tabs" role="tablist" aria-label="Code examples" hidden>
@@ -36,7 +37,7 @@ if err != nil {
 	log.Fatal(err)
 }
 {{< /highlight >}}
-<p>Run your service and agent together. Serve your frontend from ui, with service and chat routes included.</p>
+<p>Run your service and agent together. Serve your frontend from ui, with service and chat routes included. Current-source preview, not in v6.18.0.</p>
 <a href="/docs/apps.html">Build an app →</a>
 </div>
 <div id="example-agents" class="micro-example-panel">
@@ -92,7 +93,7 @@ if err != nil {
 </li>
 </ul>
 <div class="micro-follow">
-<p>Use each independently or compose them. The MCP gateway also makes your services available to external agents.</p>
+<p>Start with a service; no model is required. Add an agent when you need one, or expose the service to external agents through the MCP gateway.</p>
 <a href="/docs/guides/cli-gateway.html">Connect through MCP →</a>
 </div>
 </section>

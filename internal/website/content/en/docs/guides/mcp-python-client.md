@@ -114,5 +114,7 @@ disposable token above.
 used the checksum-verified Linux/amd64 v6.18.0 archive, the downloaded v6.18.0
 module and the same SDK version. It exercised authenticated Streamable HTTP
 initialize/list/call with the notes service, NATS discovery and listener
-shutdown. This walkthrough is adapted from that check; it does not claim a
-live model test or native macOS/Windows execution.
+shutdown. The [18 December 2026 follow-up](https://github.com/micro/go-micro/actions/runs/50270187010/job/155050274214)
+also ran the exact Python code block above against the published archive and
+real Notes RPC with NATS discovery. Neither run used a live model or native
+macOS/Windows execution.
