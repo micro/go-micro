@@ -33,6 +33,7 @@ import (
 	"go-micro.dev/v6/cmd"
 	codecBytes "go-micro.dev/v6/codec/bytes"
 	"go-micro.dev/v6/gateway/mcp"
+	"go-micro.dev/v6/internal/toolmeta"
 	httputil "go-micro.dev/v6/internal/util/http"
 	"go-micro.dev/v6/model"
 	_ "go-micro.dev/v6/model/anthropic"
@@ -450,7 +451,7 @@ func registerHandlers(mux *http.ServeMux, tmpls *templates, storeInst store.Stor
 					for _, field := range ep.Request.Values {
 						props[field.Name] = map[string]any{
 							"type":        mapGoTypeToJSON(field.Type),
-							"description": fmt.Sprintf("%s field", field.Name),
+							"description": toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s field", field.Name)),
 						}
 					}
 				}
@@ -652,7 +653,7 @@ func registerHandlers(mux *http.ServeMux, tmpls *templates, storeInst store.Stor
 					for _, field := range ep.Request.Values {
 						props[field.Name] = map[string]any{
 							"type":        mapGoTypeToJSON(field.Type),
-							"description": fmt.Sprintf("%s (%s)", field.Name, field.Type),
+							"description": toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s (%s)", field.Name, field.Type)),
 						}
 					}
 				}

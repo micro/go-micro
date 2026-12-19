@@ -10,6 +10,7 @@ import (
 
 	"go-micro.dev/v6/client"
 	codecBytes "go-micro.dev/v6/codec/bytes"
+	"go-micro.dev/v6/internal/toolmeta"
 	"go-micro.dev/v6/registry"
 )
 
@@ -115,7 +116,7 @@ func (t *Tools) Discover() ([]Tool, error) {
 				for _, field := range ep.Request.Values {
 					props[field.Name] = map[string]any{
 						"type":        toolJSONType(field.Type),
-						"description": fmt.Sprintf("%s (%s)", field.Name, field.Type),
+						"description": toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s (%s)", field.Name, field.Type)),
 					}
 				}
 			}

@@ -54,6 +54,8 @@ type CreateRequest struct {
 }
 ```
 
+On current source, service discovery preserves `description` tags on exposed top-level request fields in model and MCP tool schemas. Untagged fields retain their default descriptions. Explicit endpoint metadata (`request.description.<json-field-name>`) can override a tag. Nested field descriptions are not exposed by the current discovery schema.
+
 **Rules:**
 - State the type constraint if not obvious (e.g., "UUID format", "ISO 8601 date")
 - List valid values for enums (e.g., "todo, in_progress, or done")

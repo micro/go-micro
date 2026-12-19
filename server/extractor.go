@@ -5,10 +5,15 @@ import (
 	"reflect"
 	"strings"
 
+	"go-micro.dev/v6/internal/toolmeta"
 	"go-micro.dev/v6/registry"
 )
 
 func extractValue(v reflect.Type, d int) *registry.Value {
+	return extractValueWithMetadata(v, d, nil)
+}
+
+func extractValueWithMetadata(v reflect.Type, d int, descriptions map[string]string) *registry.Value {
 	if d == 3 {
 		return nil
 	}
@@ -58,6 +63,14 @@ func extractValue(v reflect.Type, d int) *registry.Value {
 				continue
 			}
 
+			if descriptions != nil {
+				key := toolmeta.RequestDescriptionPrefix + val.Name
+				if description := f.Tag.Get("description"); description != "" {
+					descriptions[key] = description
+				} else {
+					delete(descriptions, key)
+				}
+			}
 			arg.Values = append(arg.Values, val)
 		}
 	case reflect.Slice:
@@ -97,21 +110,20 @@ func extractEndpoint(method reflect.Method) *registry.Endpoint {
 		stream = true
 	}
 
-	request := extractValue(reqType, 0)
+	metadata := make(map[string]string)
+	request := extractValueWithMetadata(reqType, 0, metadata)
 	response := extractValue(rspType, 0)
 
 	ep := &registry.Endpoint{
 		Name:     method.Name,
 		Request:  request,
 		Response: response,
-		Metadata: make(map[string]string),
+		Metadata: metadata,
 	}
 
 	// set endpoint metadata for stream
 	if stream {
-		ep.Metadata = map[string]string{
-			"stream": fmt.Sprintf("%v", stream),
-		}
+		ep.Metadata["stream"] = fmt.Sprintf("%v", stream)
 	}
 
 	return ep

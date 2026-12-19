@@ -14,20 +14,28 @@ type DescribedRequest struct {
 	Limit    int    `json:"limit"`
 	Cursor   string `json:",omitempty" description:"Opaque pagination cursor"`
 	Internal string `json:"-" description:"Not exposed"`
+	Name     string `description:"Display name"`
+	Secret   string `json:"secret" description:"Original description"`
+	private  string `description:"Unexported"`
 }
 
-type DescribedReply struct{}
+type DescribedReply struct {
+	Output string `json:"output" description:"Response only"`
+}
 
 type DescribedHandler struct{}
 
-func (*DescribedHandler) Lookup(_ context.Context, _ *DescribedRequest, _ *DescribedReply) error {
+func (*DescribedHandler) Lookup(_ context.Context, req *DescribedRequest, _ *DescribedReply) error {
+	_ = req.private
 	return nil
 }
 
 func TestRequestFieldDescriptionsThroughDiscovery(t *testing.T) {
 	reg := registry.NewMemoryRegistry()
 	upstream := server.NewServer(server.Name("described"), server.Address("127.0.0.1:0"), server.Registry(reg))
-	if err := upstream.Handle(upstream.NewHandler(&DescribedHandler{})); err != nil {
+	if err := upstream.Handle(upstream.NewHandler(&DescribedHandler{}, server.EndpointMetadata("DescribedHandler.Lookup", map[string]string{
+		"request.description.secret": "Manual description",
+	}))); err != nil {
 		t.Fatal(err)
 	}
 	if err := upstream.Start(); err != nil {
@@ -47,6 +55,8 @@ func TestRequestFieldDescriptionsThroughDiscovery(t *testing.T) {
 			"user_id": "Stable account identifier",
 			"Cursor":  "Opaque pagination cursor",
 			"limit":   fallback,
+			"Name":    "Display name",
+			"secret":  "Manual description",
 		} {
 			field, ok := props[name].(map[string]any)
 			if !ok {
@@ -57,8 +67,8 @@ func TestRequestFieldDescriptionsThroughDiscovery(t *testing.T) {
 				t.Errorf("%s description = %q, want %q", name, got, want)
 			}
 		}
-		if len(props) != 3 {
-			t.Errorf("expected exactly three exposed fields, got %v", props)
+		if len(props) != 5 {
+			t.Errorf("expected exactly five exposed fields, got %v", props)
 		}
 	}
 
