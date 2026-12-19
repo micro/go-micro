@@ -48,6 +48,17 @@ The generated handler returns a greeting containing `Hello Alice`. No model
 credentials or protobuf compiler are required. Stop the service with Ctrl-C
 when finished.
 
+Discovery uses multicast DNS by default. If the call reports that `hello`
+is not found even though the service is running, check local network access.
+On macOS 15 and later, local network privacy can block multicast for some
+processes. Use an ordinary terminal and check System Settings → Privacy &
+Security → Local Network if an app needs permission. See [Apple's local
+network privacy guidance](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+GitHub-hosted macOS runners also have a [known multicast restriction](https://github.com/actions/runner-images/issues/10924).
+If multicast is unavailable, use a shared registry such as NATS for both the
+service and the CLI; see [Services](services.md#discovery). Running as root
+or disabling system security is not required for normal Go Micro use.
+
 To talk to a running service, start `micro chat` in another terminal and
 configure a model provider. Alternatively, scaffold a hosted agent with
 `micro new assistant --agent` from the parent directory, then enter
@@ -117,9 +128,6 @@ micro call notes Notes.List '{}'
 
 The response contains `Review the release` and `Update the documentation`.
 The service is named `notes`; the operation is `Notes.List`.
-
-Discovery uses multicast DNS by default. If your network blocks multicast,
-use a shared registry such as NATS; see [Services](services.md#discovery).
 
 Your service is running and can be called by other applications. You can stop here.
 
