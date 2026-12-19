@@ -526,7 +526,13 @@ func (p *Provider) generateNative(ctx context.Context, req *model.Request) (*mod
 
 		followUpResp, followUpRaw, err := p.callNative(ctx, followUpReq)
 		if err != nil {
-			break
+			return nil, err
+		}
+		// Account for every request, including follow-ups after tool execution.
+		resp.Usage = model.Usage{
+			InputTokens:  resp.Usage.InputTokens + followUpResp.Usage.InputTokens,
+			OutputTokens: resp.Usage.OutputTokens + followUpResp.Usage.OutputTokens,
+			TotalTokens:  resp.Usage.TotalTokens + followUpResp.Usage.TotalTokens,
 		}
 
 		if len(followUpResp.ToolCalls) > 0 {
