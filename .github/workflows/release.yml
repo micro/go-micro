@@ -10,6 +10,8 @@ permissions:
 jobs:
   goreleaser:
     name: One-off candidate archive verification (no publication)
+    # Exact revision already passed in run 50425105500; retry native jobs only.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -163,8 +165,17 @@ jobs:
       - uses: actions/checkout@v4.4.0
         with:
           ref: 6081932b74d0be553c349d0b43ebd3b4ab6466d6
-          fetch-depth: 0
+          fetch-depth: 1
+          fetch-tags: false
           persist-credentials: false
+      - name: Fetch candidate history and only the previous release tag
+        shell: bash
+        run: |
+          set -eu
+          git fetch --no-tags --unshallow origin 6081932b74d0be553c349d0b43ebd3b4ab6466d6 refs/tags/v6.18.0:refs/tags/v6.18.0
+          test "$(git rev-parse HEAD)" = "6081932b74d0be553c349d0b43ebd3b4ab6466d6"
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git merge-base --is-ancestor v6.18.0 HEAD
       - uses: actions/setup-go@v5.6.0
         with:
           go-version-file: go.mod
@@ -191,7 +202,7 @@ jobs:
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
-          version: '~> v2'
+          version: 'v2.20.6'
           args: release --clean --skip=publish --config "${{ runner.temp }}/candidate-release.yaml"
       - name: Verify checksum and execute archive-installed CLI
         shell: bash
