@@ -256,9 +256,74 @@ jobs:
               assert "6.19.0" in output, output
               build = subprocess.check_output(["go", "version", "-m", str(exe)], env=env, text=True, timeout=30)
               print(build, flush=True)
-              assert any(line.split()[:3] == ["mod", "go-micro.dev/v6", "v6.19.0"] for line in build.splitlines()), "main module version mismatch"
+              # GoReleaser hooks may make the build tree dirty, as in the published v6.18.0.
+              # Verify the source revision and the actual scaffold requirement separately.
+              mods = [line.split()[2] for line in build.splitlines() if line.split()[:2] == ["mod", "go-micro.dev/v6"]]
+              assert mods in (["v6.19.0"], ["v6.19.0+dirty"]), mods
               assert "vcs.revision=6081932b74d0be553c349d0b43ebd3b4ab6466d6" in build, "candidate revision mismatch"
               for args in (["new", "--help"], ["run", "--help"], ["call", "--help"]):
                   subprocess.run([str(exe), *args], env=env, check=True, timeout=30)
               print("PASS native archive installation and CLI execution (native-target release configuration):", platform.platform(), flush=True)
+              # Supply exactly HEAD via the same unpublished module proxy fixture as Linux.
+              # A native Go wrapper records go.mod before forwarding the actual tidy command,
+              # so a subsequent Go normalization cannot conceal an incorrect scaffold pin.
+              import json
+              import shutil
+              work = pathlib.Path(tmp)
+              source = work / "source"
+              source.mkdir()
+              snapshot = work / "source.zip"
+              subprocess.run(["git", "archive", "--format=zip", "-o", str(snapshot), "HEAD"], check=True, timeout=60)
+              with zipfile.ZipFile(snapshot) as z:
+                  z.extractall(source)
+              proxy = work / "proxy" / "go-micro.dev" / "v6" / "@v"
+              proxy.mkdir(parents=True)
+              helper = work / "proxy.go"
+              helper.write_text("""package main
+          import ("os"; "golang.org/x/mod/module"; "golang.org/x/mod/zip")
+          func main() {
+              f, err := os.Create(os.Args[2]); if err != nil { panic(err) }
+              if err := zip.CreateFromDir(f, module.Version{Path:"go-micro.dev/v6",Version:"v6.19.0"}, os.Args[1]); err != nil { panic(err) }
+              if err := f.Close(); err != nil { panic(err) }
+          }
+          """)
+              real_go = shutil.which("go", path=env["PATH"])
+              assert real_go, "Go toolchain missing"
+              env.update(GOWORK="off", GO111MODULE="on", GOFLAGS="", REAL_GO=real_go)
+              subprocess.run([real_go, "run", str(helper), str(source), str(proxy / "v6.19.0.zip")], env=env, check=True, timeout=180)
+              shutil.copyfile(source / "go.mod", proxy / "v6.19.0.mod")
+              (proxy / "v6.19.0.info").write_text(json.dumps({"Version":"v6.19.0","Time":"2026-12-19T00:00:00Z"}))
+              (proxy / "list").write_text("v6.19.0\n")
+              wrapper_src = work / "wrapper.go"
+              wrapper_src.write_text("""package main
+          import ("os"; "os/exec")
+          func main() {
+              if len(os.Args) >= 3 && os.Args[1] == "mod" && os.Args[2] == "tidy" {
+                  b, err := os.ReadFile("go.mod"); if err != nil { panic(err) }
+                  if err := os.WriteFile(os.Getenv("INITIAL_MOD"), b, 0600); err != nil { panic(err) }
+              }
+              c := exec.Command(os.Getenv("REAL_GO"), os.Args[1:]...)
+              c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+              if err := c.Run(); err != nil {
+                  if e, ok := err.(*exec.ExitError); ok { os.Exit(e.ExitCode()) }
+                  panic(err)
+              }
+          }
+          """)
+              wrapper = target / ("go.exe" if platform.system() == "Windows" else "go")
+              subprocess.run([real_go, "build", "-o", str(wrapper), str(wrapper_src)], env=env, check=True, timeout=180)
+              env.update(GOPROXY=(work / "proxy").as_uri()+",https://proxy.golang.org", GONOSUMDB="go-micro.dev/v6")
+              project = work / "projects"
+              project.mkdir()
+              for name, flags in (("hello", []), ("weather", ["--agent"]), ("helloapp", ["--type=app"])):
+                  initial = work / (name + ".initial.mod")
+                  env["INITIAL_MOD"] = str(initial)
+                  subprocess.run([str(exe), "new", name, *flags], cwd=project, env=env, check=True, timeout=240)
+                  mod = json.loads(subprocess.check_output([real_go, "mod", "edit", "-json", str(initial)], env=env, text=True, timeout=30))
+                  pins = [r["Version"] for r in mod["Require"] if r["Path"] == "go-micro.dev/v6"]
+                  assert pins == ["v6.19.0"] and not mod.get("Replace"), mod
+                  resolved = json.loads(subprocess.check_output([real_go, "list", "-m", "-json", "go-micro.dev/v6"], cwd=project / name, env=env, text=True, timeout=60))
+                  assert resolved["Version"] == "v6.19.0" and not resolved.get("Replace"), resolved
+                  subprocess.run([real_go, "build", "./..."], cwd=project / name, env=env, check=True, timeout=240)
+                  print("PASS native archive scaffold exact pin, proxy fixture, no replace, compilation:", name, flush=True)
           PY
