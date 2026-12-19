@@ -149,10 +149,10 @@ func (m *fileStore) getDB(database, table string) (*fileHandle, error) {
 	return fd, nil
 }
 
-func (m *fileStore) list(fd *fileHandle, limit, offset uint) []string {
+func (m *fileStore) list(fd *fileHandle, limit, offset uint) ([]string, error) {
 	var allItems []string
 
-	_ = fd.db.View(func(tx *bolt.Tx) error {
+	err := fd.db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(dataBucket))
 		// nothing to read
 		if b == nil {
@@ -183,11 +183,15 @@ func (m *fileStore) list(fd *fileHandle, limit, offset uint) []string {
 		return nil
 	})
 
+	if err != nil {
+		return nil, err
+	}
+
 	allKeys := make([]string, len(allItems))
 
 	copy(allKeys, allItems)
 
-	return paginateKeys(allKeys, limit, offset)
+	return paginateKeys(allKeys, limit, offset), nil
 }
 
 func paginateKeys(keys []string, limit, offset uint) []string {
@@ -206,26 +210,22 @@ func paginateKeys(keys []string, limit, offset uint) []string {
 }
 
 func (m *fileStore) get(fd *fileHandle, k string) (*Record, error) {
-	var value []byte
-
-	_ = fd.db.View(func(tx *bolt.Tx) error {
-		// @todo this is still very experimental...
-		b := tx.Bucket([]byte(dataBucket))
-		if b == nil {
-			return nil
-		}
-
-		value = b.Get([]byte(k))
-		return nil
-	})
-
-	if value == nil {
-		return nil, ErrNotFound
-	}
-
 	storedRecord := &record{}
 
-	if err := json.Unmarshal(value, storedRecord); err != nil {
+	if err := fd.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(dataBucket))
+		if b == nil {
+			return ErrNotFound
+		}
+
+		value := b.Get([]byte(k))
+		if value == nil {
+			return ErrNotFound
+		}
+
+		// bbolt's returned bytes are valid only during the transaction.
+		return json.Unmarshal(value, storedRecord)
+	}); err != nil {
 		return nil, err
 	}
 
@@ -328,7 +328,10 @@ func (m *fileStore) Read(key string, opts ...ReadOption) ([]*Record, error) {
 	// TODO: do range scan here rather than listing all keys
 	if readOpts.Prefix || readOpts.Suffix {
 		// list all keys first so prefix/suffix filtering runs before pagination
-		k := m.list(fd, 0, 0)
+		k, err := m.list(fd, 0, 0)
+		if err != nil {
+			return nil, err
+		}
 
 		// check for prefix and suffix
 		for _, v := range k {
@@ -411,7 +414,10 @@ func (m *fileStore) List(opts ...ListOption) ([]string, error) {
 	}
 
 	// TODO apply prefix/suffix in range query
-	allKeys := m.list(fd, 0, 0)
+	allKeys, err := m.list(fd, 0, 0)
+	if err != nil {
+		return nil, err
+	}
 
 	if len(listOptions.Prefix) > 0 {
 		var prefixKeys []string
