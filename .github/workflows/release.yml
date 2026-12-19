@@ -15,17 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: b5072ace6c397ba6c700cfaad3d7a7fd43aa4d65
+          ref: f14e6d933e561be13cb631c5c282d06a2574131e
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
       - name: Create local-only candidate tag
         run: |
           set -eux
-          test "$(git rev-parse HEAD)" = "b5072ace6c397ba6c700cfaad3d7a7fd43aa4d65"
+          test "$(git rev-parse HEAD)" = "f14e6d933e561be13cb631c5c282d06a2574131e"
           test -z "$(git status --porcelain)"
           git tag v6.19.0
       - name: Build release archives without publishing
@@ -85,6 +85,8 @@ jobs:
           printf 'v6.19.0\n' > "$proxy/list"
           export GOWORK=off
           export GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)"
+          # Reusing the unpublished version across revisions must not reuse a cached module.
+          export GOMODCACHE="$tmp/modcache"
           export GOPROXY="file://$tmp/proxy,https://proxy.golang.org" GONOSUMDB=go-micro.dev/v6
           export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
           unset MICRO_NEW_GO_MICRO_REPLACE MICRO_NEW_PROMPT
@@ -120,6 +122,17 @@ jobs:
           with open(sys.argv[1]) as f:
               m = json.load(f)
           assert m["Version"] == "v6.19.0" and not m.get("Replace"), m
+          PY
+              go mod download -json go-micro.dev/v6 > "$tmp/$project.download.json"
+              python3 - "$tmp/$project.download.json" "$proxy/v6.19.0.zip" <<'PY'
+          import hashlib, json, pathlib, sys
+          with open(sys.argv[1]) as f:
+              m = json.load(f)
+          assert not m.get("Error"), m
+          def digest(path):
+              return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+          assert digest(m["Zip"]) == digest(sys.argv[2]), "candidate module archive mismatch"
+          print("PASS: resolved module zip matches exact candidate fixture")
           PY
               go build ./...
             )
@@ -162,7 +175,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: b5072ace6c397ba6c700cfaad3d7a7fd43aa4d65
+          ref: f14e6d933e561be13cb631c5c282d06a2574131e
           fetch-depth: 1
           fetch-tags: false
           persist-credentials: false
@@ -170,8 +183,8 @@ jobs:
         shell: bash
         run: |
           set -eu
-          git fetch --no-tags --unshallow origin b5072ace6c397ba6c700cfaad3d7a7fd43aa4d65 refs/tags/v6.18.0:refs/tags/v6.18.0
-          test "$(git rev-parse HEAD)" = "b5072ace6c397ba6c700cfaad3d7a7fd43aa4d65"
+          git fetch --no-tags --unshallow origin f14e6d933e561be13cb631c5c282d06a2574131e refs/tags/v6.18.0:refs/tags/v6.18.0
+          test "$(git rev-parse HEAD)" = "f14e6d933e561be13cb631c5c282d06a2574131e"
           test "$(git rev-parse --is-shallow-repository)" = false
           git merge-base --is-ancestor v6.18.0 HEAD
       - uses: actions/setup-go@v5.6.0
@@ -219,7 +232,7 @@ jobs:
           import zipfile
 
           root = pathlib.Path.cwd()
-          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "b5072ace6c397ba6c700cfaad3d7a7fd43aa4d65"
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "f14e6d933e561be13cb631c5c282d06a2574131e"
           archives = pathlib.Path(os.environ["ARCHIVE_DIR"])
           asset = archives / os.environ["ASSET"]
           checksums = list(archives.glob("*_checksums.txt"))
@@ -258,7 +271,7 @@ jobs:
               # Verify the source revision and the actual scaffold requirement separately.
               mods = [line.split()[2] for line in build.splitlines() if line.split()[:2] == ["mod", "go-micro.dev/v6"]]
               assert mods in (["v6.19.0"], ["v6.19.0+dirty"]), mods
-              assert "vcs.revision=b5072ace6c397ba6c700cfaad3d7a7fd43aa4d65" in build, "candidate revision mismatch"
+              assert "vcs.revision=f14e6d933e561be13cb631c5c282d06a2574131e" in build, "candidate revision mismatch"
               for args in (["new", "--help"], ["run", "--help"], ["call", "--help"]):
                   subprocess.run([str(exe), *args], env=env, check=True, timeout=30)
               print("PASS native archive installation and CLI execution (native-target release configuration):", platform.platform(), flush=True)
@@ -310,7 +323,7 @@ jobs:
           """)
               wrapper = target / ("go.exe" if platform.system() == "Windows" else "go")
               subprocess.run([real_go, "build", "-o", str(wrapper), str(wrapper_src)], env=env, check=True, timeout=180)
-              env.update(GOPROXY=(work / "proxy").as_uri()+",https://proxy.golang.org", GONOSUMDB="go-micro.dev/v6")
+              env.update(GOPROXY=(work / "proxy").as_uri()+",https://proxy.golang.org", GONOSUMDB="go-micro.dev/v6", GOMODCACHE=str(work / "modcache"))
               project = work / "projects"
               project.mkdir()
               for name, flags in (("hello", []), ("weather", ["--agent"]), ("helloapp", ["--type=app"])):
@@ -322,6 +335,10 @@ jobs:
                   assert pins == ["v6.19.0"] and not mod.get("Replace"), mod
                   resolved = json.loads(subprocess.check_output([real_go, "list", "-m", "-json", "go-micro.dev/v6"], cwd=project / name, env=env, text=True, timeout=60))
                   assert resolved["Version"] == "v6.19.0" and not resolved.get("Replace"), resolved
+                  downloaded = json.loads(subprocess.check_output([real_go, "mod", "download", "-json", "go-micro.dev/v6"], cwd=project / name, env=env, text=True, timeout=60))
+                  assert not downloaded.get("Error"), downloaded
+                  assert hashlib.sha256(pathlib.Path(downloaded["Zip"]).read_bytes()).digest() == hashlib.sha256((proxy / "v6.19.0.zip").read_bytes()).digest(), "candidate module archive mismatch"
+                  print("PASS: resolved module zip matches exact candidate fixture", flush=True)
                   subprocess.run([real_go, "build", "./..."], cwd=project / name, env=env, check=True, timeout=240)
                   print("PASS native archive scaffold exact pin, proxy fixture, no replace, compilation:", name, flush=True)
           PY
