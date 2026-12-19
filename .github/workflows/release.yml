@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 372dd605ab713e77bcdd7428bc7847f8bc112930
+          ref: 6081932b74d0be553c349d0b43ebd3b4ab6466d6
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
@@ -25,7 +25,7 @@ jobs:
       - name: Create local-only candidate tag
         run: |
           set -eux
-          test "$(git rev-parse HEAD)" = "372dd605ab713e77bcdd7428bc7847f8bc112930"
+          test "$(git rev-parse HEAD)" = "6081932b74d0be553c349d0b43ebd3b4ab6466d6"
           test -z "$(git status --porcelain)"
           git tag v6.19.0
       - name: Build release archives without publishing
@@ -143,3 +143,102 @@ jobs:
           done
           test "$ok" = true
           echo "PASS: candidate installed CLI, real separate-process service RPC; unpublished module proxy fixture"
+
+      - name: Retain only native CLI archives for downstream installation tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-native-cli
+          path: |
+            dist/micro_darwin_amd64.tar.gz
+            dist/micro_darwin_arm64.tar.gz
+            dist/micro_windows_amd64.zip
+            dist/*_checksums.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  native_install:
+    name: Native candidate archive installation
+    needs: goreleaser
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            asset: micro_darwin_arm64.tar.gz
+          - os: macos-15-intel
+            asset: micro_darwin_amd64.tar.gz
+          - os: windows-latest
+            asset: micro_windows_amd64.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          ref: 6081932b74d0be553c349d0b43ebd3b4ab6466d6
+          persist-credentials: false
+      - uses: actions/setup-go@v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-native-cli
+          path: ${{ runner.temp }}/candidate-native-cli
+      - name: Verify checksum and execute archive-installed CLI
+        shell: bash
+        env:
+          ARCHIVE_DIR: ${{ runner.temp }}/candidate-native-cli
+          ASSET: ${{ matrix.asset }}
+        run: |
+          set -eu
+          python - <<'PY'
+          import hashlib
+          import os
+          import pathlib
+          import platform
+          import subprocess
+          import tempfile
+          import zipfile
+
+          root = pathlib.Path.cwd()
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "6081932b74d0be553c349d0b43ebd3b4ab6466d6"
+          archives = pathlib.Path(os.environ["ARCHIVE_DIR"])
+          asset = archives / os.environ["ASSET"]
+          checksums = list(archives.glob("*_checksums.txt"))
+          assert len(checksums) == 1, checksums
+          entries = [line.split() for line in checksums[0].read_text().splitlines() if line.strip()]
+          expected = [parts[0] for parts in entries if len(parts) == 2 and parts[1].lstrip("*") == asset.name]
+          assert len(expected) == 1, expected
+          digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+          assert digest == expected[0], (asset.name, digest, expected)
+          print("PASS archive checksum:", asset.name, digest, flush=True)
+          with tempfile.TemporaryDirectory(prefix="micro-archive-") as tmp:
+              target = pathlib.Path(tmp) / "bin"
+              target.mkdir()
+              env = os.environ.copy()
+              for key in list(env):
+                  if key.startswith("MICRO_"):
+                      env.pop(key)
+              if platform.system() == "Windows":
+                  # Windows has a ZIP asset, not a shell installer.
+                  with zipfile.ZipFile(asset) as z:
+                      entries = [name for name in z.namelist() if pathlib.PurePosixPath(name).name == "micro.exe" and not name.endswith("/")]
+                      assert len(entries) == 1, entries
+                      exe = target / "micro.exe"
+                      exe.write_bytes(z.read(entries[0]))
+              else:
+                  env.update(MICRO_VERSION="v6.19.0", MICRO_INSTALL_DIR=str(target), MICRO_INSTALL_ARCHIVE=str(asset))
+                  subprocess.run(["sh", "scripts/install.sh"], env=env, check=True, timeout=120)
+                  exe = target / "micro"
+              env["PATH"] = str(target) + os.pathsep + env["PATH"]
+              output = subprocess.check_output([str(exe), "--version"], env=env, text=True, timeout=30)
+              print(output, flush=True)
+              assert "6.19.0" in output, output
+              build = subprocess.check_output(["go", "version", "-m", str(exe)], env=env, text=True, timeout=30)
+              print(build, flush=True)
+              assert any(line.split()[:3] == ["mod", "go-micro.dev/v6", "v6.19.0"] for line in build.splitlines()), "main module version mismatch"
+              assert "vcs.revision=6081932b74d0be553c349d0b43ebd3b4ab6466d6" in build, "candidate revision mismatch"
+              for args in (["new", "--help"], ["run", "--help"], ["call", "--help"]):
+                  subprocess.run([str(exe), *args], env=env, check=True, timeout=30)
+              print("PASS native archive installation and CLI execution:", platform.platform(), flush=True)
+          PY
