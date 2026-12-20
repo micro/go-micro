@@ -1,7 +1,7 @@
 package store
 
 import (
-	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,7 +38,7 @@ type storeRecord struct {
 }
 
 func (m *memoryStore) key(prefix, key string) string {
-	return filepath.Join(prefix, key)
+	return prefix + key
 }
 
 func (m *memoryStore) prefix(database, table string) string {
@@ -48,7 +48,9 @@ func (m *memoryStore) prefix(database, table string) string {
 	if len(table) == 0 {
 		table = m.options.Table
 	}
-	return filepath.Join(database, table)
+	// Length-prefix both namespace components so different namespaces never
+	// share a cache prefix, even when names contain separators.
+	return strconv.Itoa(len(database)) + ":" + database + strconv.Itoa(len(table)) + ":" + table
 }
 
 func (m *memoryStore) get(prefix, key string) (*Record, error) {
@@ -67,7 +69,7 @@ func (m *memoryStore) get(prefix, key string) (*Record, error) {
 
 	// Copy the record on the way out
 	newRecord := &Record{}
-	newRecord.Key = strings.TrimPrefix(storedRecord.key, prefix+"/")
+	newRecord.Key = storedRecord.key
 	newRecord.Value = make([]byte, len(storedRecord.value))
 	newRecord.Metadata = make(map[string]interface{})
 
@@ -123,10 +125,10 @@ func (m *memoryStore) list(prefix string, limit, offset uint) []string {
 	foundKeys := make([]string, 0, len(allItems))
 
 	for k := range allItems {
-		if !strings.HasPrefix(k, prefix+"/") {
+		if !strings.HasPrefix(k, prefix) {
 			continue
 		}
-		foundKeys = append(foundKeys, strings.TrimPrefix(k, prefix+"/"))
+		foundKeys = append(foundKeys, strings.TrimPrefix(k, prefix))
 	}
 
 	return paginateKeys(foundKeys, limit, offset)
