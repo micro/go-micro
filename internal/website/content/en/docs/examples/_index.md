@@ -5,9 +5,9 @@ description: Learn by building real microservices with go-micro
 weight: 3
 ---
 
-Runnable examples are the fastest way to move from reading the guides to changing
-one thing. Start with the path that matches where you are in the services →
-agents lifecycle.
+Start with the [Getting started guide](../quickstart.md) to build and call a
+service using published v6.18.0, without a model. The repository examples below
+use the source checkout; mock-model examples are not live-provider tests.
 
 ## Start here
 
@@ -15,7 +15,7 @@ For the provider-free first-agent route, run [`examples/first-agent`](https://gi
 
 | Goal | Runnable example | Why it is useful |
 | --- | --- | --- |
-| 0→1 service | [`examples/hello-world`](https://github.com/micro/go-micro/tree/master/examples/hello-world) | Smallest RPC service with a client call and health checks. |
+| 0→1 service | [Getting started](../quickstart.md) | Published CLI, a generated service and a real RPC call; no model needed. |
 | Provider-free first agent | [`examples/first-agent`](https://github.com/micro/go-micro/tree/master/examples/first-agent) | Smallest service-backed agent with a deterministic mock model; no provider key required. |
 | First service-backed agent | [`examples/agent-demo`](https://github.com/micro/go-micro/tree/master/examples/agent-demo) | Multi-service project/task/team app with agent playground integration. |
 | 0→hero lifecycle | [`examples/support`](https://github.com/micro/go-micro/tree/master/examples/support) | No-secret support-desk story: typed services, an agent and a guardrail. |
@@ -25,9 +25,8 @@ For the provider-free first-agent route, run [`examples/first-agent`](https://gi
 
 ## Guide-to-example map
 
-- [Getting Started](../getting-started/index.md) → run
-  [`examples/support`](https://github.com/micro/go-micro/tree/master/examples/support)
-  to see the full lifecycle before generating your own service.
+- [Getting started](../quickstart.md) → build and call a service before trying
+  the source-checkout agent examples.
 - [No-secret First Agent](../guides/no-secret-first-agent.md) → run
   [`examples/first-agent`](https://github.com/micro/go-micro/tree/master/examples/first-agent)
   first for the smallest provider-free agent transcript.
@@ -42,7 +41,7 @@ For the provider-free first-agent route, run [`examples/first-agent`](https://gi
   [`examples/support`](https://github.com/micro/go-micro/tree/master/examples/support)
   for the human-readable scenario, then `make harness` for the full CI contract.
 - [Plan & Delegate](../guides/plan-delegate.md) → run
-  [`examples/agent-plan-delegate`](https://github.com/micro/go-micro/tree/master/examples/agent-plan-delegate).
+  [`examples/agent-plan-delegate`](https://github.com/micro/go-micro/tree/master/examples/agent-plan-delegate)
   for deterministic checkpointed steps,
   [`examples/agent-durable`](https://github.com/micro/go-micro/tree/master/examples/agent-durable)
   for model-directed checkpointed runs, and
