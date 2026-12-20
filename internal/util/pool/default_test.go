@@ -2,6 +2,7 @@ package pool
 
 import (
 	"errors"
+	"net"
 	"runtime"
 	"testing"
 	"time"
@@ -182,4 +183,61 @@ func TestPoolConnCloseTimeoutDoesNotLeakGoroutine(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("close goroutines leaked after timeout: baseline=%d current=%d", base, runtime.NumGoroutine())
+}
+
+func TestPoolPreservesDialAddress(t *testing.T) {
+	// The HTTP transport reports the resolved peer address, not the hostname
+	// passed to Dial. Exercise that distinction with a real TCP connection.
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	numeric := listener.Addr().String()
+	_, port, err := net.SplitHostPort(numeric)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostname := net.JoinHostPort("localhost", port)
+
+	p := newPool(Options{
+		TTL:          time.Minute,
+		Size:         2,
+		CloseTimeout: time.Second,
+		Transport:    transport.NewHTTPTransport(),
+	})
+	t.Cleanup(func() {
+		if err := p.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	getAndRelease := func(addr string) Conn {
+		t.Helper()
+		c, err := p.Get(addr, transport.WithTimeout(time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Release(c, nil); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	first := getAndRelease(hostname)
+	if first.Remote() != numeric {
+		t.Fatalf("expected resolved peer %q, got %q", numeric, first.Remote())
+	}
+	direct := getAndRelease(numeric)
+	if direct.Id() == first.Id() {
+		t.Error("numeric target reused a connection dialed for the hostname")
+	}
+	again := getAndRelease(hostname)
+	if again.Id() != first.Id() {
+		t.Error("hostname target did not reuse its own connection")
+	}
+	if reused := getAndRelease(numeric); reused.Id() != direct.Id() {
+		t.Error("numeric target did not reuse its own connection")
+	}
 }

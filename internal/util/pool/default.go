@@ -23,6 +23,8 @@ type pool struct {
 type poolConn struct {
 	transport.Client
 
+	// dialAddr is the original pool key; Remote may report a resolved IP.
+	dialAddr     string
 	closeTimeout time.Duration
 	created      time.Time
 	id           string
@@ -107,6 +109,7 @@ func (p *pool) newConn(addr string, opts []transport.DialOption) (Conn, error) {
 
 	return &poolConn{
 		Client:       c,
+		dialAddr:     addr,
 		id:           uuid.New().String(),
 		closeTimeout: p.closeTimeout,
 		created:      time.Now(),
@@ -114,21 +117,22 @@ func (p *pool) newConn(addr string, opts []transport.DialOption) (Conn, error) {
 }
 
 func (p *pool) Release(conn Conn, err error) error {
+	pc := conn.(*poolConn)
 	// don't store the conn if it has errored
 	if err != nil {
-		return conn.(*poolConn).close()
+		return pc.close()
 	}
 
 	// otherwise put it back for reuse
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	conns := p.conns[conn.Remote()]
+	conns := p.conns[pc.dialAddr]
 	if len(conns) >= p.size {
-		return conn.(*poolConn).close()
+		return pc.close()
 	}
 
-	p.conns[conn.Remote()] = append(conns, conn.(*poolConn))
+	p.conns[pc.dialAddr] = append(conns, pc)
 
 	return nil
 }
