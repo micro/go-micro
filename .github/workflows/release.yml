@@ -50,6 +50,11 @@ jobs:
             if [[ -f "$tmp/server.log" ]]; then
               tail -n 100 "$tmp/server.log"
             fi
+            # Go extracts modules into read-only directories; restore owner write
+            # permissions before removing this isolated cache as a non-root runner.
+            if [[ -d "$tmp/modcache" ]]; then
+              chmod -R u+w "$tmp/modcache"
+            fi
             rm -rf "$tmp"
           }
           trap cleanup EXIT
