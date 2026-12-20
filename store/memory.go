@@ -92,6 +92,13 @@ func (m *memoryStore) get(prefix, key string) (*Record, error) {
 func (m *memoryStore) set(prefix string, r *Record) {
 	key := m.key(prefix, r.Key)
 
+	// go-cache treats negative durations as no expiration. An already-expired
+	// write must instead invalidate any previous value for this key.
+	if r.Expiry < 0 {
+		m.store.Delete(key)
+		return
+	}
+
 	// copy the incoming record and then
 	// convert the expiry in to a hard timestamp
 	i := &storeRecord{}
@@ -216,6 +223,11 @@ func (m *memoryStore) Write(r *Record, opts ...WriteOption) error {
 
 		if !writeOpts.Expiry.IsZero() {
 			newRecord.Expiry = time.Until(writeOpts.Expiry)
+			// Zero means no expiration for a relative duration, but an
+			// explicit deadline equal to now is already expired.
+			if newRecord.Expiry == 0 {
+				newRecord.Expiry = -time.Nanosecond
+			}
 		}
 		if writeOpts.TTL != 0 {
 			newRecord.Expiry = writeOpts.TTL
