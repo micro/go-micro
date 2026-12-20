@@ -39,9 +39,10 @@ For the shortest AI-tooling bridge, the MCP path is
 ### 1. Services — learn the runtime foundation
 
 #### [hello-world](./hello-world/)
-A small Go RPC handler to read alongside the quickstart. Its standalone
-`go.mod` still references v5 while its Go source imports v6; it is not a
-verified runnable v6 project. Use the published quickstart above instead.
+A small provider-free Go RPC service using the source checkout. From the
+repository root, run `go run ./examples/hello-world`, then call it from a
+second terminal with the micro CLI. For a released dependency, use the
+published quickstart above.
 
 #### [web-service](./web-service/)
 HTTP web service with service discovery:
