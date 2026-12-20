@@ -580,7 +580,11 @@ func (g *grpcServer) processRequest(stream grpc.ServerStream, service *service, 
 			// micro.Error now proto based and we can attach it to grpc status
 			statusCode = microError(verr)
 			statusDesc = verr.Error()
-			verr.Detail = strings.ToValidUTF8(verr.Detail, "")
+			if detail := strings.ToValidUTF8(verr.Detail, ""); detail != verr.Detail {
+				// Handler errors may be shared across requests; never mutate them.
+				verr = gproto.Clone(verr).(*errors.Error)
+				verr.Detail = detail
+			}
 			errStatus, err = status.New(statusCode, statusDesc).WithDetails(verr)
 			if err != nil {
 				return err
@@ -655,7 +659,11 @@ func (g *grpcServer) processStream(stream grpc.ServerStream, service *service, m
 			// micro.Error now proto based and we can attach it to grpc status
 			statusCode = microError(verr)
 			statusDesc = verr.Error()
-			verr.Detail = strings.ToValidUTF8(verr.Detail, "")
+			if detail := strings.ToValidUTF8(verr.Detail, ""); detail != verr.Detail {
+				// Handler errors may be shared across requests; never mutate them.
+				verr = gproto.Clone(verr).(*errors.Error)
+				verr.Detail = detail
+			}
 			errStatus, err = status.New(statusCode, statusDesc).WithDetails(verr)
 			if err != nil {
 				return err
