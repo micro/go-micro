@@ -1,6 +1,11 @@
 # Hello World Example
 
-The simplest go-micro service demonstrating core concepts.
+A small Go Micro RPC service illustrating a typed handler.
+
+**For a runnable first service, use the [v6.18.0 quickstart](https://go-micro.dev/docs/quickstart.html).**
+This directory's standalone `go.mod` still requires v5 while `main.go` imports
+v6. Its standalone run instructions are not verified with the current v6
+checkout.
 
 ## What It Does
 
@@ -16,7 +21,8 @@ This example creates a basic RPC service that:
 go run main.go
 ```
 
-The service will start and make test calls to itself, then wait for incoming requests.
+The program registers the handler and runs the service; it does not make
+self-test calls.
 
 ## Test It
 
@@ -57,6 +63,6 @@ micro call greeter Greeter.Hello '{"name": "Bob"}'
 
 ## Next Steps
 
-- See [pubsub-events](../pubsub-events/) for event-driven patterns
-- See [production-ready](../production-ready/) for a complete example
-- Read the [Getting Started Guide](../../internal/website/docs/getting-started.md)
+- Read the [Getting started guide](https://go-micro.dev/docs/quickstart.html) for a released service.
+- See [first-agent](../first-agent/) for a source example with a scripted model.
+- See [deployment](../deployment/) for a deployment example.

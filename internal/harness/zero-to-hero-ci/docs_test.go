@@ -660,22 +660,23 @@ func TestExamplesIndexesPreserveLifecycleMap(t *testing.T) {
 			file:    filepath.Join(root, "examples", "README.md"),
 			heading: "## Recommended first-agent path",
 			want: []string{
-				"hello-world",
-				"0→1",
+				"https://go-micro.dev/docs/quickstart.html",
+				"without a model",
 				"first-agent",
 				"support",
 				"services",
 				"agents",
 				"Debugging and observability",
 			},
-			ordered: []string{"1. First service", "2. First agent"},
+			ordered: []string{"1. First service | [Getting started](https://go-micro.dev/docs/quickstart.html)", "2. First agent", "3. Support agent"},
 		},
 		{
 			name:    "website examples lifecycle map",
 			file:    filepath.Join(root, "internal", "website", "content", "en", "docs", "examples", "_index.md"),
 			heading: "## Start here",
 			want: []string{
-				"examples/hello-world",
+				"../quickstart.md",
+				"no model needed",
 				"0→1",
 				"examples/first-agent",
 				"examples/support",
@@ -683,7 +684,7 @@ func TestExamplesIndexesPreserveLifecycleMap(t *testing.T) {
 				"agents",
 				"debugging-agents.md",
 			},
-			ordered: []string{"0→1 service", "Provider-free first agent", "0→hero lifecycle"},
+			ordered: []string{"0→1 service | [Getting started](../quickstart.md)", "Provider-free first agent", "0→hero lifecycle"},
 		},
 	}
 
@@ -703,7 +704,7 @@ func TestExamplesIndexesPreserveLifecycleMap(t *testing.T) {
 					t.Fatalf("%s missing ordered example marker %q", check.name, marker)
 				}
 				if idx < last {
-					t.Fatalf("%s marker %q appeared out of order; keep examples flowing hello-world/0→1 → first-agent → support/0→hero", check.name, marker)
+					t.Fatalf("%s marker %q appeared out of order; keep examples flowing published quickstart → first-agent → support/0→hero", check.name, marker)
 				}
 				last = idx
 			}

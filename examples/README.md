@@ -7,13 +7,15 @@ call services from agents.
 
 ## Quick Start
 
-Each example can be run with `go run .` from its directory unless its README says
-otherwise. If you are new to the repo, start with the [examples wayfinding index](./INDEX.md)
-or follow the first-agent path below instead of reading the directories alphabetically.
+For a first service using the published v6.18.0 CLI and module, follow the
+[Getting started guide](https://go-micro.dev/docs/quickstart.html). It needs no
+model credentials. The repository examples below use the source checkout;
+follow each example's README for its working directory and dependencies.
+See the [examples wayfinding index](./INDEX.md) for a path by goal.
 
 ## Apps
 
-[`app`](./app/) runs a task service, a session-aware agent and a browser UI in one executable, with a no-key demo mode.
+[`app`](./app/) runs a task service, a session-aware agent and a browser UI in one executable, with a scripted no-key demo mode. The app package and this example are current-source previews, not in v6.18.0.
 
 ## Recommended first-agent path
 
@@ -21,7 +23,7 @@ This path is the canonical services → agents route through the examples map. D
 
 | Step | Start here | What you learn | Next step |
 |------|------------|----------------|-----------|
-| 1. First service | [`hello-world`](./hello-world/) | Build the 0→1 service path: create and register a basic RPC service, add a handler, call it with a client, and expose health checks. | Move to [`agent-demo`](./agent-demo/) to see services used by an agent. |
+| 1. First service | [Getting started](https://go-micro.dev/docs/quickstart.html) | Install the released CLI, create a basic RPC service and call it without a model. | Move to [`first-agent`](./first-agent/) to see a service used by an agent. |
 | 2. First agent | [`first-agent`](./first-agent/) | Run the smallest service-backed agent with a deterministic mock model and no provider key. | Compare with [`agent-demo`](./agent-demo/) or the maintained 0-to-hero path in [`support`](./support/). |
 
 | 3. Support agent | [`support`](./support/) | Call typed services through an agent with an approval gate. | Inspect the result and adapt the tools. |
@@ -37,17 +39,9 @@ For the shortest AI-tooling bridge, the MCP path is
 ### 1. Services — learn the runtime foundation
 
 #### [hello-world](./hello-world/)
-Basic RPC service demonstrating core concepts:
-- Service creation and registration
-- Handler implementation
-- Client calls
-- Health checks
-
-**Run it:**
-```bash
-cd hello-world
-go run .
-```
+A small Go RPC handler to read alongside the quickstart. Its standalone
+`go.mod` still references v5 while its Go source imports v6; it is not a
+verified runnable v6 project. Use the published quickstart above instead.
 
 #### [web-service](./web-service/)
 HTTP web service with service discovery:

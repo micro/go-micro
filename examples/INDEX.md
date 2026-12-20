@@ -1,25 +1,27 @@
 # Examples wayfinding
 
-Use this index when you want the shortest path from a first runnable agent to the
-next services, agents, and interop examples. Every command below is
-provider-free unless the example README says otherwise.
+Start with the published service quickstart, then choose a repository example
+by goal. Repository examples use a source checkout, not a released dependency;
+run the root-relative `go run ./examples/...` commands from the checkout root.
+Mock-model examples do not require provider credentials.
 
 ## Pick by goal
 
 | Goal | Start here | Run or verify | Then try |
 |------|------------|---------------|----------|
+| Run a first service | [Getting started](https://go-micro.dev/docs/quickstart.html) | Follow the v6.18.0 install and RPC steps | [`first-agent`](./first-agent/) |
 | Run the smallest no-secret agent | [`first-agent`](./first-agent/) | `go run ./examples/first-agent` | [`agent-demo`](./agent-demo/) for a larger service-backed agent |
-| Prove the maintained 0→hero path | [`support`](./support/) | `go run ./examples/support` and `go test ./examples/support` | [`zero-to-hero` guide](../internal/website/docs/guides/zero-to-hero.md) |
-| See planning and delegation | [`agent-plan-delegate`](./agent-plan-delegate/) | `go run ./examples/agent-plan-delegate` | [`plan-delegate` guide](../internal/website/docs/guides/plan-delegate.md) |
+| Prove the maintained 0→hero path | [`support`](./support/) | `go run ./examples/support` and `go test ./examples/support` | [`zero-to-hero` guide](../internal/website/content/en/docs/guides/zero-to-hero.md) |
+| See planning and delegation | [`agent-plan-delegate`](./agent-plan-delegate/) | `go run ./examples/agent-plan-delegate` | [`plan-delegate` guide](../internal/website/content/en/docs/guides/plan-delegate.md) |
 | Expose services through MCP | [`mcp/hello`](./mcp/hello/) | follow [`mcp`](./mcp/) setup | [`mcp/crud`](./mcp/crud/) and [`mcp/workflow`](./mcp/workflow/) |
-| Try a paid tool with x402 | [`agent-x402-buyer`](./agent-x402-buyer/) | `go run ./examples/agent-x402-buyer` | [`Payments (x402)` guide](../internal/website/docs/guides/x402-payments.md) |
+| Try a paid tool with x402 | [`agent-x402-buyer`](./agent-x402-buyer/) | `go run ./examples/agent-x402-buyer` | [`Payments (x402)` guide](../internal/website/content/en/docs/guides/x402-payments.md) |
 | Try A2A or gRPC interop next | [`agent-demo`](./agent-demo/) plus gateway docs | run the example, then use the gateway docs | [`grpc`](./grpc/) and [`grpc-interop`](./grpc-interop/) |
 | Call a service with grpcurl | [`grpc`](./grpc/) | `grpcurl -plaintext localhost:8080 list` then `grpcurl -plaintext -d '{"name":"World"}' localhost:8080 helloworld.Say.Hello` | [`grpc-interop`](./grpc-interop/) |
 
 ## Recommended adoption path
 
-1. **First service:** run [`hello-world`](./hello-world/) to learn service
-   registration, handlers, client calls, and health checks.
+1. **First service:** follow [Getting started](https://go-micro.dev/docs/quickstart.html)
+   to install the published CLI and call a service over RPC without a model.
 2. **First agent:** run [`first-agent`](./first-agent/) with
    `go run ./examples/first-agent`; it uses a deterministic mock model and needs
    no provider key.
