@@ -1,68 +1,53 @@
 # Hello World Example
 
-A small Go Micro RPC service illustrating a typed handler.
+A small Go Micro RPC service illustrating a typed handler. It needs no model
+provider or API key.
 
-**For a runnable first service, use the [v6.18.0 quickstart](https://go-micro.dev/docs/quickstart.html).**
-This directory's standalone `go.mod` still requires v5 while `main.go` imports
-v6. Its standalone run instructions are not verified with the current v6
-checkout.
+This example uses the repository's v6 module. For a first service using a
+published dependency instead, follow the [getting started guide](https://go-micro.dev/docs/quickstart.html).
 
-## What It Does
+## Run it
 
-This example creates a basic RPC service that:
-- Listens on port 8080
-- Exposes a `Greeter.Hello` method
-- Returns a greeting message
-- Demonstrates both programmatic and HTTP access
-
-## Run It
+From the root of the repository checkout:
 
 ```bash
-go run main.go
+go run ./examples/hello-world
 ```
 
-The program registers the handler and runs the service; it does not make
-self-test calls.
+The service listens on port 8080, registers as `greeter`, and waits for RPC
+requests. You can also run `go run .` from this example directory.
 
-## Test It
+## Call it
 
-### Using curl
+In a second terminal with the micro CLI installed, on the same network with
+multicast discovery enabled:
 
 ```bash
-curl -X POST http://localhost:8080 \
-  -H 'Content-Type: application/json' \
-  -H 'Micro-Endpoint: Greeter.Hello' \
-  -d '{"name": "Alice"}'
+micro call greeter Greeter.Hello '{"name":"Alice"}'
 ```
 
 Expected response:
+
 ```json
-{"message": "Hello Alice"}
+{"message":"Hello Alice"}
 ```
 
-### Using the micro CLI
+Press Ctrl-C in the service terminal to stop it. This is an RPC listener, not
+a REST API; use a separate gateway for HTTP clients.
+
+## Verify it
+
+From the repository root:
 
 ```bash
-micro call greeter Greeter.Hello '{"name": "Bob"}'
+go test ./examples/hello-world
 ```
 
-## Code Walkthrough
+The test uses an isolated memory registry and broker and a real loopback RPC
+call, without provider credentials or multicast discovery.
 
-1. **Define types** - Request and Response structures
-2. **Implement handler** - The `Greeter` service with `Hello` method
-3. **Create service** - Using `micro.NewService()` with options
-4. **Register handler** - Link the handler to the service
-5. **Run service** - Start listening for requests
+## Next steps
 
-## Key Concepts
-
-- **RPC Pattern**: Method signature `func(ctx, req, rsp) error`
-- **Service Discovery**: Automatic registration
-- **Multiple Transports**: Works over HTTP, gRPC, etc.
-- **Type Safety**: Strongly typed requests/responses
-
-## Next Steps
-
-- Read the [Getting started guide](https://go-micro.dev/docs/quickstart.html) for a released service.
+- Read the [getting started guide](https://go-micro.dev/docs/quickstart.html) for a released service.
 - See [first-agent](../first-agent/) for a source example with a scripted model.
 - See [deployment](../deployment/) for a deployment example.
