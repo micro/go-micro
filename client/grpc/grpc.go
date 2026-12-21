@@ -586,7 +586,7 @@ func (g *grpcClient) Stream(ctx context.Context, req client.Request, opts ...cli
 				return nil, errors.New("go.micro.client", fmt.Sprintf("%v", ctx.Err()), 408)
 			}
 
-			retry, rerr := callOpts.Retry(ctx, req, i, err)
+			retry, rerr := callOpts.Retry(ctx, req, i, rsp.err)
 			if rerr != nil {
 				return nil, rerr
 			}
