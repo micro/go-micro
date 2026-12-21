@@ -400,6 +400,10 @@ func (g *grpcClient) Call(ctx context.Context, req client.Request, rsp interface
 	// make a copy of call opts
 	callOpts := client.ResolveCallOptions(g.opts, req, opts...)
 
+	if err := ctx.Err(); err != nil {
+		return errors.New("go.micro.client", fmt.Sprintf("%v", err), 408)
+	}
+
 	next, err := g.next(req, callOpts)
 	if err != nil {
 		return err
@@ -505,6 +509,10 @@ func (g *grpcClient) Call(ctx context.Context, req client.Request, rsp interface
 func (g *grpcClient) Stream(ctx context.Context, req client.Request, opts ...client.CallOption) (client.Stream, error) {
 	// make a copy of call opts
 	callOpts := client.ResolveCallOptions(g.opts, req, opts...)
+
+	if err := ctx.Err(); err != nil {
+		return nil, errors.New("go.micro.client", fmt.Sprintf("%v", err), 408)
+	}
 
 	next, err := g.next(req, callOpts)
 	if err != nil {

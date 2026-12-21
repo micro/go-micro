@@ -142,3 +142,59 @@ func TestStreamRetryReceivesAttemptError(t *testing.T) {
 		})
 	}
 }
+
+type preCancelledSelector struct {
+	selector.Selector
+	calls int
+}
+
+func (s *preCancelledSelector) Select(string, ...selector.SelectOption) (selector.Next, error) {
+	s.calls++
+	return nil, registry.ErrUnavailable
+}
+
+func TestCancelledRequestSkipsDiscovery(t *testing.T) {
+	t.Setenv("MICRO_PROXY", "")
+	t.Setenv("MICRO_NETWORK", "")
+	t.Setenv("MICRO_NETWORK_ADDRESS", "")
+
+	for _, impl := range []struct {
+		name string
+		new  func(...client.Option) client.Client
+	}{
+		{"rpc", client.NewClient},
+		{"grpc", grpcclient.NewClient},
+	} {
+		for _, method := range []string{"call", "stream"} {
+			for _, expired := range []bool{false, true} {
+				name := "canceled"
+				if expired {
+					name = "expired"
+				}
+				t.Run(impl.name+"/"+method+"/"+name, func(t *testing.T) {
+					s := &preCancelledSelector{}
+					c := impl.new(client.Selector(s))
+					ctx, cancel := context.WithCancel(context.Background())
+					cancel()
+					if expired {
+						ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+						defer cancel()
+					}
+					req := c.NewRequest("pre-cancel-test", "Test.Call", nil)
+					var err error
+					if method == "call" {
+						err = c.Call(ctx, req, new(struct{}))
+					} else {
+						_, err = c.Stream(ctx, req)
+					}
+					if e := errors.FromError(err); e == nil || e.Code != 408 {
+						t.Errorf("expected cancellation status 408, got %v", err)
+					}
+					if s.calls != 0 {
+						t.Errorf("discovery invoked %d times for an inactive context", s.calls)
+					}
+				})
+			}
+		}
+	}
+}
