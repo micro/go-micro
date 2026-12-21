@@ -10,15 +10,16 @@ tools, so you can use the same operations from code and conversation.
 
 ## New → Run → Chat
 
-Install the CLI from `master` until this feature is released:
+Install the released CLI v6.18.0 with Go 1.26 or newer:
 
 ```sh
-go install go-micro.dev/v6/cmd/micro@master
+go install go-micro.dev/v6/cmd/micro@v6.18.0
+export PATH="$(go env GOPATH)/bin:$PATH"
+micro --version
 ```
 
-The released v6.15.1 CLI supports the service-only [getting-started
-path](quickstart.md), but does not include this combined scaffold. Check the
-binary you are about to use with `micro --version`.
+This release includes the `--agent` scaffold. If you have not built a service
+yet, start with the [service quickstart](quickstart.md); it needs no model.
 
 Create and run a service with an agent:
 
@@ -36,7 +37,8 @@ micro call weather Weather.Call '{"name":"Alice"}'
 micro chat weather
 ```
 
-Ask it to greet Alice. The generated `Weather.Call` handler returns “Hello Alice”.
+The direct RPC call returns a greeting containing “Hello Alice” without a model.
+In chat, ask the agent to greet Alice using the service.
 The name does not generate weather functionality: add your own methods in
 `handler/` to implement that. The agent uses those methods as tools.
 
@@ -65,6 +67,12 @@ The service owns the agent's name, client, registry, broker, storage, and shutdo
 By default, the attached agent can use only this service's business endpoints.
 Use `micro.AgentServices("weather", "notes")` to select other services as well.
 Agent chat, session, task, and schedule endpoints are excluded from model tools.
+
+**Verification:** the [17 December 2026 published-release diagnostic](https://github.com/micro/go-micro/actions/runs/50001772426/job/154129549674)
+used the checksum-verified Linux/amd64 v6.18.0 archive, a downloaded v6.18.0
+module without a local replacement, NATS discovery, real RPC and scripted-model
+chat. It also verified shutdown and contextual follow-up for a custom agent.
+A live model provider and native multicast discovery were not verified by this run.
 
 `micro new --agent` uses the default Go handler template. It does not need a model
 key to scaffold the project. `--prompt` is a separate, optional code-generation
@@ -166,7 +174,6 @@ where `st` is your persistent store. `agent.Pending` lists unfinished runs and
 a crash may already have performed its action.
 
 These are agent capabilities; no workflow definition is required.
-sequence of operations.
 
 ## Call an agent from Go
 

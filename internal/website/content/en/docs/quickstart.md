@@ -133,6 +133,7 @@ Your service is running and can be called by other applications. You can stop he
 
 ## Choose what to do next
 
+- [Test the service through MCP with Python](guides/mcp-python-client.md). No model required.
 - [Expose it to Claude Code through MCP](guides/services-with-claude-code.md).
 - [Talk to it with micro chat](guides/chat-with-services.md). No gateway required.
 
