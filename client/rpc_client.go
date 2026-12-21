@@ -436,6 +436,10 @@ func (r *rpcClient) Call(ctx context.Context, request Request, response interfac
 	// make a copy of call opts
 	callOpts := ResolveCallOptions(r.opts, request, opts...)
 
+	if err := ctx.Err(); err != nil {
+		return merrors.Timeout("go.micro.client", fmt.Sprintf("%v", err))
+	}
+
 	next, err := r.next(request, callOpts)
 	if err != nil {
 		return err
@@ -554,6 +558,10 @@ func (r *rpcClient) Stream(ctx context.Context, request Request, opts ...CallOpt
 
 	// make a copy of call opts
 	callOpts := ResolveCallOptions(r.opts, request, opts...)
+
+	if err := ctx.Err(); err != nil {
+		return nil, merrors.Timeout("go.micro.client", fmt.Sprintf("%v", err))
+	}
 
 	next, err := r.next(request, callOpts)
 	if err != nil {

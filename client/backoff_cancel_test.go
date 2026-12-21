@@ -167,7 +167,7 @@ func TestCancelledRequestSkipsDiscovery(t *testing.T) {
 	} {
 		for _, method := range []string{"call", "stream"} {
 			for _, expired := range []bool{false, true} {
-				name := "cancelled"
+				name := "canceled"
 				if expired {
 					name = "expired"
 				}
