@@ -42,7 +42,7 @@ func TestWaitCancelled(t *testing.T) {
 			}
 		}
 		if elapsed := time.Since(start); elapsed != 0 {
-			t.Fatalf("cancelled wait took %v", elapsed)
+			t.Fatalf("canceled wait took %v", elapsed)
 		}
 	})
 }

@@ -16,7 +16,7 @@ func Do(attempts int) time.Duration {
 	return time.Duration(math.Pow(float64(attempts), math.E)) * time.Millisecond * 100
 }
 
-// Wait delays an attempt until the backoff expires or ctx is cancelled.
+// Wait delays an attempt until the backoff expires or ctx is canceled.
 // Even a non-positive delay must observe cancellation before dispatch.
 func Wait(ctx context.Context, delay time.Duration) error {
 	if err := ctx.Err(); err != nil || delay <= 0 {
