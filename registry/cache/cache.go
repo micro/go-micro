@@ -33,6 +33,12 @@ type Options struct {
 
 type Option func(o *Options)
 
+// refreshAttempt keeps the last lookup's cause alongside its throttle timestamp.
+type refreshAttempt struct {
+	at  time.Time
+	err error
+}
+
 type cache struct {
 	opts Options
 
@@ -56,7 +62,7 @@ type cache struct {
 
 	// lastRefreshAttempt tracks the last time we attempted to refresh cache for a service
 	// This is used to rate limit ALL refresh attempts, not just failed ones
-	lastRefreshAttempt map[string]time.Time
+	lastRefreshAttempt map[string]refreshAttempt
 
 	// registry cache
 	sync.RWMutex
@@ -161,7 +167,7 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 
 	// Check rate limiting BEFORE entering singleflight
 	// This prevents blocking when we have stale cache and etcd is down
-	lastRefresh := c.lastRefreshAttempt[service]
+	lastRefresh := c.lastRefreshAttempt[service].at
 	minimumRetryInterval := c.opts.MinimumRetryInterval
 	if minimumRetryInterval == 0 {
 		minimumRetryInterval = DefaultMinimumRetryInterval
@@ -187,14 +193,14 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 			// Re-check rate limiting inside singleflight
 			// (in case another goroutine just completed a refresh)
 			c.RLock()
-			currentLastRefresh := c.lastRefreshAttempt[service]
+			currentAttempt := c.lastRefreshAttempt[service]
 			currentMinimumRetryInterval := c.opts.MinimumRetryInterval
 			if currentMinimumRetryInterval == 0 {
 				currentMinimumRetryInterval = DefaultMinimumRetryInterval
 			}
 			c.RUnlock()
 
-			if !currentLastRefresh.IsZero() && time.Since(currentLastRefresh) < currentMinimumRetryInterval {
+			if !currentAttempt.at.IsZero() && time.Since(currentAttempt.at) < currentMinimumRetryInterval {
 				// We're being rate limited
 				// Check if we have stale cache to return
 				c.RLock()
@@ -205,13 +211,17 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 					// Return stale cache even if expired
 					return cachedServices, nil
 				}
-				// No cache available, return error
+				// Preserve the previous backend failure, if any. An empty
+				// successful lookup still means the service was not found.
+				if currentAttempt.err != nil {
+					return nil, currentAttempt.err
+				}
 				return nil, registry.ErrNotFound
 			}
 
 			// Track this refresh attempt
 			c.Lock()
-			c.lastRefreshAttempt[service] = time.Now()
+			c.lastRefreshAttempt[service] = refreshAttempt{at: time.Now()}
 			c.Unlock()
 
 			// Publish a successful refresh before releasing singleflight. A
@@ -220,6 +230,14 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 			// cache for a service that was just found.
 			services, err := c.Registry.GetService(service)
 			if err != nil {
+				// Record the result before releasing singleflight. Do not
+				// resurrect an attempt removed by a watcher during the lookup.
+				c.Lock()
+				if attempt, ok := c.lastRefreshAttempt[service]; ok {
+					attempt.err = err
+					c.lastRefreshAttempt[service] = attempt
+				}
+				c.Unlock()
 				return nil, err
 			}
 			snapshot := util.Copy(services)
@@ -578,7 +596,7 @@ func New(r registry.Registry, opts ...Option) Cache {
 		cache:              make(map[string][]*registry.Service),
 		ttls:               make(map[string]time.Time),
 		nttls:              make(map[string]map[string]time.Time),
-		lastRefreshAttempt: make(map[string]time.Time),
+		lastRefreshAttempt: make(map[string]refreshAttempt),
 		exit:               make(chan bool),
 	}
 }

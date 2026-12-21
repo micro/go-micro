@@ -71,7 +71,7 @@ The cache implements rate limiting on ALL cache refresh attempts (not just error
 
 - **Rate limiting**: Refresh attempts are throttled per-service using `MinimumRetryInterval` (default 5s)
 - **Stale cache preference**: If stale cache exists (even if expired), return it instead of calling registry
-- **No cache fallback**: If no cache exists, return `ErrNotFound` and rely on gRPC retry
+- **No cache fallback**: If no cache exists, return the previous lookup error; a genuinely missing service still returns `ErrNotFound`
 - **Singleflight deduplication**: Concurrent requests are still deduplicated
 - **Recovery**: Throttling is reset on successful registry lookup
 
@@ -114,8 +114,8 @@ _, err := cache.GetService("new-service")  // → Calls etcd, fails, records att
 // err != nil
 
 // Immediate retry (< 10s later, still no cache)
-_, err = cache.GetService("new-service")  // → Throttled, returns ErrNotFound immediately
-// err == ErrNotFound
+_, err = cache.GetService("new-service")  // → Throttled, returns the previous backend error immediately
+// err is the same backend failure
 
 // After MinimumRetryInterval
 time.Sleep(10 * time.Second)
