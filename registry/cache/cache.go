@@ -243,10 +243,12 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 			snapshot := util.Copy(services)
 			c.Lock()
 			c.status = nil
-			for _, s := range services {
+			for _, s := range snapshot {
 				c.updateNodeTTLs(service, s.Nodes)
 			}
-			c.set(service, services)
+			// Keep the cache independent of both backend objects and the
+			// singleflight result, which callers may still be copying.
+			c.set(service, util.Copy(snapshot))
 			c.Unlock()
 			return snapshot, nil
 		})
@@ -353,28 +355,31 @@ func (c *cache) update(res *registry.Result) {
 
 	switch res.Action {
 	case "create", "update":
-		c.updateNodeTTLs(res.Service.Name, res.Service.Nodes)
+		// Watcher results belong to the registry. Merge into a cache-owned
+		// copy rather than modifying or retaining the event's objects.
+		incoming := util.CopyService(res.Service)
+		c.updateNodeTTLs(incoming.Name, incoming.Nodes)
 		if service == nil {
-			c.set(res.Service.Name, append(services, res.Service))
+			c.set(incoming.Name, append(services, incoming))
 			return
 		}
 
 		// append old nodes to new service
 		for _, cur := range service.Nodes {
 			var seen bool
-			for _, node := range res.Service.Nodes {
+			for _, node := range incoming.Nodes {
 				if cur.Id == node.Id {
 					seen = true
 					break
 				}
 			}
 			if !seen {
-				res.Service.Nodes = append(res.Service.Nodes, cur)
+				incoming.Nodes = append(incoming.Nodes, cur)
 			}
 		}
 
-		services[index] = res.Service
-		c.set(res.Service.Name, services)
+		services[index] = incoming
+		c.set(incoming.Name, services)
 	case "delete":
 		if service == nil {
 			return
