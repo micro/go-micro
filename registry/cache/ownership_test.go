@@ -74,3 +74,48 @@ func TestCacheOwnsWatcherSnapshot(t *testing.T) {
 		t.Errorf("registry calls = %d, want 1", calls)
 	}
 }
+
+func TestCacheOwnsWatcherNewVersion(t *testing.T) {
+	const name = "test.ownership"
+	mock := &mockRegistry{services: []*registry.Service{{
+		Name: name, Version: "1",
+		Nodes: []*registry.Node{{Id: "one", Address: "original"}},
+	}}}
+	c := New(mock).(*cache)
+	defer c.Stop()
+	c.watched[name] = true
+
+	if _, err := c.GetService(name); err != nil {
+		t.Fatal(err)
+	}
+	event := &registry.Result{
+		Action: "create",
+		Service: &registry.Service{
+			Name: name, Version: "2",
+			Nodes: []*registry.Node{{Id: "two", Address: "new"}},
+		},
+	}
+	c.update(event)
+	event.Service.Version = "changed"
+	event.Service.Nodes[0].Address = "changed"
+
+	got, err := c.GetService(name)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("cached lookup: %v, %v", got, err)
+	}
+	if got[1].Version != "2" || len(got[1].Nodes) != 1 || got[1].Nodes[0].Address != "new" {
+		t.Fatalf("unexpected new version: %+v", got[1])
+	}
+	// A caller must not mutate the cache-owned objects either.
+	got[1].Nodes[0].Address = "caller"
+	again, err := c.GetService(name)
+	if err != nil || len(again) != 2 || len(again[1].Nodes) != 1 {
+		t.Fatalf("cached lookup: %v, %v", again, err)
+	}
+	if again[1].Nodes[0].Address != "new" {
+		t.Errorf("cached address = %q, want new", again[1].Nodes[0].Address)
+	}
+	if calls := mock.getCallCount(); calls != 1 {
+		t.Errorf("registry calls = %d, want 1", calls)
+	}
+}
