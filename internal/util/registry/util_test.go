@@ -76,3 +76,45 @@ func TestRemoveNodes(t *testing.T) {
 		t.Logf("Nodes %+v", nodes)
 	}
 }
+
+func TestCopyServiceMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		metadata map[string]string
+	}{
+		{name: "nil"},
+		{name: "empty", metadata: map[string]string{}},
+		{name: "populated", metadata: map[string]string{"region": "original"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &registry.Service{
+				Metadata:  tc.metadata,
+				Nodes:     []*registry.Node{{Metadata: tc.metadata}},
+				Endpoints: []*registry.Endpoint{{Metadata: tc.metadata}},
+			}
+			copied := CopyService(service)
+			for field, metadata := range map[string]map[string]string{
+				"service":  copied.Metadata,
+				"node":     copied.Nodes[0].Metadata,
+				"endpoint": copied.Endpoints[0].Metadata,
+			} {
+				if (metadata == nil) != (tc.metadata == nil) || len(metadata) != len(tc.metadata) {
+					t.Errorf("%s metadata = %#v, want %#v", field, metadata, tc.metadata)
+					continue
+				}
+				if metadata == nil {
+					continue
+				}
+				for key, value := range tc.metadata {
+					if metadata[key] != value {
+						t.Errorf("%s metadata[%q] = %q, want %q", field, key, metadata[key], value)
+					}
+				}
+				metadata["added"] = field
+				if _, ok := tc.metadata["added"]; ok {
+					t.Errorf("%s copy mutated original metadata", field)
+				}
+			}
+		})
+	}
+}

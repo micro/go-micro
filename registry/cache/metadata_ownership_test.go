@@ -8,14 +8,16 @@ import (
 
 func metadataService(name string) *registry.Service {
 	return &registry.Service{
-		Name: name, Version: "1",
+		Name:     name,
+		Version:  "1",
 		Metadata: map[string]string{"region": "original"},
 		Nodes: []*registry.Node{{
-			Id: "one", Address: "localhost:9090",
+			Id:       "one",
+			Address:  "localhost:9090",
 			Metadata: map[string]string{"region": "original"},
 		}},
 		Endpoints: []*registry.Endpoint{{
-			Name: "Example.Call",
+			Name:     "Example.Call",
 			Metadata: map[string]string{"region": "original"},
 		}},
 	}
