@@ -1,6 +1,8 @@
 package registry
 
 import (
+	"maps"
+
 	"go-micro.dev/v6/registry"
 )
 
@@ -52,17 +54,20 @@ func delNodes(old, del []*registry.Node) []*registry.Node {
 	return nodes
 }
 
-// CopyService make a copy of service.
+// CopyService copies a service, its nodes, endpoints and metadata maps.
+// Endpoint request and response schemas are shared.
 func CopyService(service *registry.Service) *registry.Service {
 	// copy service
 	s := new(registry.Service)
 	*s = *service
+	s.Metadata = maps.Clone(service.Metadata)
 
 	// copy nodes
 	nodes := make([]*registry.Node, len(service.Nodes))
 	for j, node := range service.Nodes {
 		n := new(registry.Node)
 		*n = *node
+		n.Metadata = maps.Clone(node.Metadata)
 		nodes[j] = n
 	}
 	s.Nodes = nodes
@@ -72,6 +77,7 @@ func CopyService(service *registry.Service) *registry.Service {
 	for j, ep := range service.Endpoints {
 		e := new(registry.Endpoint)
 		*e = *ep
+		e.Metadata = maps.Clone(ep.Metadata)
 		eps[j] = e
 	}
 	s.Endpoints = eps
