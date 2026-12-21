@@ -52,7 +52,11 @@ func TestCancelledBackoffDoesNotSelectNode(t *testing.T) {
 						defer cancel()
 						req := c.NewRequest("backoff-test", "Test.Call", nil)
 						opts := []client.CallOption{
-							client.WithRetries(0),
+							client.WithRetries(2),
+							client.WithRetry(func(context.Context, client.Request, int, error) (bool, error) {
+								t.Error("retried after cancellation")
+								return false, nil
+							}),
 							client.WithBackoff(func(context.Context, client.Request, int) (time.Duration, error) {
 								if delay == 0 {
 									cancel()
