@@ -14,6 +14,7 @@ import (
 	"go-micro.dev/v6/codec"
 	raw "go-micro.dev/v6/codec/bytes"
 	merrors "go-micro.dev/v6/errors"
+	"go-micro.dev/v6/internal/util/backoff"
 	"go-micro.dev/v6/internal/util/buf"
 	"go-micro.dev/v6/internal/util/net"
 	"go-micro.dev/v6/internal/util/pool"
@@ -467,15 +468,17 @@ func (r *rpcClient) Call(ctx context.Context, request Request, response interfac
 
 	// return errors.New("go.micro.client", "request timeout", 408)
 	call := func(i int) error {
+		if ctx.Err() != nil {
+			return merrors.Timeout("go.micro.client", fmt.Sprintf("call timeout: %v", ctx.Err()))
+		}
 		// call backoff first. Someone may want an initial start delay
 		t, err := callOpts.Backoff(ctx, request, i)
 		if err != nil {
 			return merrors.InternalServerError("go.micro.client", "backoff error: %v", err.Error())
 		}
 
-		// only sleep if greater than 0
-		if t.Seconds() > 0 {
-			time.Sleep(t)
+		if err := backoff.Wait(ctx, t); err != nil {
+			return merrors.Timeout("go.micro.client", fmt.Sprintf("call timeout: %v", err))
 		}
 
 		// select next node
@@ -484,6 +487,10 @@ func (r *rpcClient) Call(ctx context.Context, request Request, response interfac
 
 		if err != nil {
 			return NewDiscoveryError(service, err)
+		}
+
+		if ctx.Err() != nil {
+			return merrors.Timeout("go.micro.client", fmt.Sprintf("call timeout: %v", ctx.Err()))
 		}
 
 		// make the call
@@ -518,6 +525,9 @@ func (r *rpcClient) Call(ctx context.Context, request Request, response interfac
 			// if the call succeeded lets bail early
 			if err == nil {
 				return nil
+			}
+			if ctx.Err() != nil {
+				return merrors.Timeout("go.micro.client", fmt.Sprintf("call timeout: %v", ctx.Err()))
 			}
 
 			retry, rerr := callOpts.Retry(ctx, request, i, err)
@@ -557,15 +567,17 @@ func (r *rpcClient) Stream(ctx context.Context, request Request, opts ...CallOpt
 	}
 
 	call := func(i int) (Stream, error) {
+		if ctx.Err() != nil {
+			return nil, merrors.Timeout("go.micro.client", fmt.Sprintf("call timeout: %v", ctx.Err()))
+		}
 		// call backoff first. Someone may want an initial start delay
 		t, err := callOpts.Backoff(ctx, request, i)
 		if err != nil {
 			return nil, merrors.InternalServerError("go.micro.client", "backoff error: %v", err.Error())
 		}
 
-		// only sleep if greater than 0
-		if t.Seconds() > 0 {
-			time.Sleep(t)
+		if err := backoff.Wait(ctx, t); err != nil {
+			return nil, merrors.Timeout("go.micro.client", fmt.Sprintf("call timeout: %v", err))
 		}
 
 		node, err := next()
@@ -573,6 +585,10 @@ func (r *rpcClient) Stream(ctx context.Context, request Request, opts ...CallOpt
 
 		if err != nil {
 			return nil, NewDiscoveryError(service, err)
+		}
+
+		if ctx.Err() != nil {
+			return nil, merrors.Timeout("go.micro.client", fmt.Sprintf("call timeout: %v", ctx.Err()))
 		}
 
 		stream, err := r.stream(ctx, node, request, callOpts)
@@ -611,6 +627,9 @@ func (r *rpcClient) Stream(ctx context.Context, request Request, opts ...CallOpt
 			// if the call succeeded lets bail early
 			if rsp.err == nil {
 				return rsp.stream, nil
+			}
+			if ctx.Err() != nil {
+				return nil, merrors.Timeout("go.micro.client", fmt.Sprintf("call timeout: %v", ctx.Err()))
 			}
 
 			retry, rerr := callOpts.Retry(ctx, request, i, rsp.err)

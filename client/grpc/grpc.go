@@ -16,6 +16,7 @@ import (
 	"go-micro.dev/v6/cmd"
 	raw "go-micro.dev/v6/codec/bytes"
 	"go-micro.dev/v6/errors"
+	"go-micro.dev/v6/internal/util/backoff"
 	pnet "go-micro.dev/v6/internal/util/net"
 	"go-micro.dev/v6/metadata"
 	"go-micro.dev/v6/registry"
@@ -431,15 +432,17 @@ func (g *grpcClient) Call(ctx context.Context, req client.Request, rsp interface
 
 	// return errors.New("go.micro.client", "request timeout", 408)
 	call := func(i int) error {
+		if ctx.Err() != nil {
+			return errors.New("go.micro.client", fmt.Sprintf("%v", ctx.Err()), 408)
+		}
 		// call backoff first. Someone may want an initial start delay
 		t, err := callOpts.Backoff(ctx, req, i)
 		if err != nil {
 			return errors.InternalServerError("go.micro.client", err.Error())
 		}
 
-		// only sleep if greater than 0
-		if t.Seconds() > 0 {
-			time.Sleep(t)
+		if err := backoff.Wait(ctx, t); err != nil {
+			return errors.New("go.micro.client", fmt.Sprintf("%v", err), 408)
 		}
 
 		// select next node
@@ -447,6 +450,10 @@ func (g *grpcClient) Call(ctx context.Context, req client.Request, rsp interface
 		service := req.Service()
 		if err != nil {
 			return client.NewDiscoveryError(service, err)
+		}
+
+		if ctx.Err() != nil {
+			return errors.New("go.micro.client", fmt.Sprintf("%v", ctx.Err()), 408)
 		}
 
 		// make the call
@@ -474,6 +481,9 @@ func (g *grpcClient) Call(ctx context.Context, req client.Request, rsp interface
 			// if the call succeeded lets bail early
 			if err == nil {
 				return nil
+			}
+			if ctx.Err() != nil {
+				return errors.New("go.micro.client", fmt.Sprintf("%v", ctx.Err()), 408)
 			}
 
 			retry, rerr := callOpts.Retry(ctx, req, i, err)
@@ -519,21 +529,27 @@ func (g *grpcClient) Stream(ctx context.Context, req client.Request, opts ...cli
 	}
 
 	call := func(i int) (client.Stream, error) {
+		if ctx.Err() != nil {
+			return nil, errors.New("go.micro.client", fmt.Sprintf("%v", ctx.Err()), 408)
+		}
 		// call backoff first. Someone may want an initial start delay
 		t, err := callOpts.Backoff(ctx, req, i)
 		if err != nil {
 			return nil, errors.InternalServerError("go.micro.client", err.Error())
 		}
 
-		// only sleep if greater than 0
-		if t.Seconds() > 0 {
-			time.Sleep(t)
+		if err := backoff.Wait(ctx, t); err != nil {
+			return nil, errors.New("go.micro.client", fmt.Sprintf("%v", err), 408)
 		}
 
 		node, err := next()
 		service := req.Service()
 		if err != nil {
 			return nil, client.NewDiscoveryError(service, err)
+		}
+
+		if ctx.Err() != nil {
+			return nil, errors.New("go.micro.client", fmt.Sprintf("%v", ctx.Err()), 408)
 		}
 
 		// make the call
@@ -565,6 +581,9 @@ func (g *grpcClient) Stream(ctx context.Context, req client.Request, opts ...cli
 			// if the call succeeded lets bail early
 			if rsp.err == nil {
 				return rsp.stream, nil
+			}
+			if ctx.Err() != nil {
+				return nil, errors.New("go.micro.client", fmt.Sprintf("%v", ctx.Err()), 408)
 			}
 
 			retry, rerr := callOpts.Retry(ctx, req, i, err)
