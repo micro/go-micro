@@ -74,6 +74,28 @@ func TestMetadataCopy(t *testing.T) {
 	}
 }
 
+func TestDeleteContextKeyVariants(t *testing.T) {
+	for _, tt := range []struct{ stored, key string }{
+		{"micro-trace-id", "Micro-Trace-Id"},
+		{"Micro-Trace-Id", "micro-trace-id"},
+	} {
+		t.Run(tt.stored, func(t *testing.T) {
+			parent := NewContext(context.Background(), Metadata{tt.stored: "abc", "other": "keep"})
+			child := Delete(parent, tt.key)
+
+			if val, ok := Get(child, tt.key); ok {
+				t.Errorf("Get after Delete(%q) returned %q", tt.key, val)
+			}
+			if val, ok := Get(parent, tt.key); !ok || val != "abc" {
+				t.Errorf("parent Get(%q) = %q, %v, want abc, true", tt.key, val, ok)
+			}
+			if val, ok := Get(child, "other"); !ok || val != "keep" {
+				t.Errorf("unrelated key = %q, %v, want keep, true", val, ok)
+			}
+		})
+	}
+}
+
 func TestMetadataContext(t *testing.T) {
 	md := Metadata{
 		"Foo": "bar",
