@@ -146,7 +146,11 @@ func (c *storeCheckpoint) List(ctx context.Context) ([]Run, error) {
 	}
 	var runs []Run
 	for _, id := range keys {
-		if run, ok, err := c.Load(ctx, id); err == nil && ok {
+		run, ok, err := c.Load(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			runs = append(runs, run)
 		}
 	}

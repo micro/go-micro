@@ -29,3 +29,20 @@ func TestExistingCheckpointRemainsReadable(t *testing.T) {
 		t.Fatalf("run=%+v found=%v err=%v", restored, found, err)
 	}
 }
+
+func TestListReturnsErrorForCorruptRun(t *testing.T) {
+	st := store.NewMemoryStore()
+	scoped := store.Scope(st, "flow", "assistant")
+	if err := scoped.Write(&store.Record{Key: "valid", Value: []byte(`{"id":"valid","flow":"assistant","status":"done"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := scoped.Write(&store.Record{Key: "corrupt", Value: []byte(`{`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	cp := run.StoreCheckpoint(st, "assistant")
+	runs, err := cp.List(context.Background())
+	if err == nil {
+		t.Fatalf("expected corrupt run to fail List, got runs = %+v", runs)
+	}
+}
