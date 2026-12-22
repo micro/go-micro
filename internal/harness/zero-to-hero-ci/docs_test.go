@@ -1115,10 +1115,36 @@ func firstMarkdownSection(t *testing.T, doc, heading string) string {
 		t.Fatalf("missing %q section", heading)
 	}
 	section := doc[start+len(heading):]
-	if next := strings.Index(section, "\n##"); next != -1 {
+	// A subsection belongs to its parent. Only a heading at the same
+	// or a higher level ends a Markdown section.
+	if marks, _, ok := strings.Cut(heading, " "); ok && marks != "" && strings.Trim(marks, "#") == "" {
+		for level := 1; level <= len(marks); level++ {
+			if next := strings.Index(section, "\n"+strings.Repeat("#", level)+" "); next != -1 {
+				section = section[:next]
+			}
+		}
+	} else if next := strings.Index(section, "\n##"); next != -1 {
 		section = section[:next]
 	}
 	return section
+}
+
+func TestFirstAgentWayfindingIncludesNestedHeadings(t *testing.T) {
+	const doc = "# Project\n## Getting started\nInstall first.\n### Chat\n[Chat](chat.md)\n#### Details\n[Details](details.md)\n### Services\n[Services](services.md)\n## Other\n[Other](other.md)\n# Another project\n[Outside](outside.md)"
+	for _, tc := range []struct {
+		heading string
+		want    string
+	}{
+		{"## Getting started", "chat.md,details.md,services.md"},
+		{"### Chat", "chat.md,details.md"},
+		{"## Other", "other.md"},
+	} {
+		t.Run(tc.heading, func(t *testing.T) {
+			if got := strings.Join(markdownLinks(firstMarkdownSection(t, doc, tc.heading)), ","); got != tc.want {
+				t.Fatalf("section links = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 func readFile(t *testing.T, name string) string {
