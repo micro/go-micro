@@ -63,6 +63,7 @@ type cache struct {
 	// lastRefreshAttempt tracks the last time we attempted to refresh cache for a service
 	// This is used to rate limit ALL refresh attempts, not just failed ones
 	lastRefreshAttempt map[string]refreshAttempt
+	lastRefreshSweep   time.Time
 
 	// registry cache
 	sync.RWMutex
@@ -219,9 +220,20 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 				return nil, registry.ErrNotFound
 			}
 
-			// Track this refresh attempt
+			// Track this refresh attempt and reclaim expired records at most
+			// once per retry interval. Do this only on the refresh path so
+			// cache hits need no write lock or background cleanup goroutine.
 			c.Lock()
-			c.lastRefreshAttempt[service] = refreshAttempt{at: time.Now()}
+			now := time.Now()
+			if c.lastRefreshSweep.IsZero() || now.Sub(c.lastRefreshSweep) >= currentMinimumRetryInterval {
+				for name, attempt := range c.lastRefreshAttempt {
+					if now.Sub(attempt.at) >= currentMinimumRetryInterval {
+						delete(c.lastRefreshAttempt, name)
+					}
+				}
+				c.lastRefreshSweep = now
+			}
+			c.lastRefreshAttempt[service] = refreshAttempt{at: now}
 			c.Unlock()
 
 			// Publish a successful refresh before releasing singleflight. A
