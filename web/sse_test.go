@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go-micro.dev/v6/events"
 )
 
 func TestSSEBroadcaster_Basic(t *testing.T) {
@@ -179,5 +181,47 @@ func TestSSEBroadcaster_StopDoesNotDeadlockHandler(t *testing.T) {
 	case <-postDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("post-Stop SSE handler deadlocked on register")
+	}
+}
+
+type sseTestStream struct {
+	events <-chan events.Event
+}
+
+func (s sseTestStream) Publish(string, interface{}, ...events.PublishOption) error {
+	return nil
+}
+
+func (s sseTestStream) Consume(string, ...events.ConsumeOption) (<-chan events.Event, error) {
+	return s.events, nil
+}
+
+func TestSSEBroadcaster_ClosedStream(t *testing.T) {
+	input := make(chan events.Event, 1)
+	b := NewSSEBroadcaster(WithStream(sseTestStream{events: input}))
+	// Exercise the subscription worker without the broadcast loop draining
+	// its queue. A closed source must not enqueue zero-value events.
+	defer close(b.stopCh)
+	if err := b.subscribeToTopic("test"); err != nil {
+		t.Fatal(err)
+	}
+
+	input <- events.Event{Payload: []byte("last")}
+	close(input)
+
+	select {
+	case got := <-b.broadcast:
+		if string(got) != "last" {
+			t.Fatalf("last event = %q, want last", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("last event was not forwarded")
+	}
+
+	select {
+	case got := <-b.broadcast:
+		t.Fatalf("unexpected broadcast after stream closed: %q", got)
+	case <-time.After(100 * time.Millisecond):
+		// No zero-value events were forwarded after channel closure.
 	}
 }
