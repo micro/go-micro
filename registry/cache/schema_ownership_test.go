@@ -16,8 +16,8 @@ func schemaService(name string) *registry.Service {
 		},
 	}
 	service.Endpoints[0].Response = &registry.Value{
-		Name: "Response",
-		Type: "object",
+		Name:   "Response",
+		Type:   "object",
 		Values: []*registry.Value{{Name: "Output", Type: "string"}},
 	}
 	return service

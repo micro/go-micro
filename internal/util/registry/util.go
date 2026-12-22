@@ -54,8 +54,29 @@ func delNodes(old, del []*registry.Node) []*registry.Node {
 	return nodes
 }
 
-// CopyService copies a service, its nodes, endpoints and metadata maps.
-// Endpoint request and response schemas are shared.
+// copyValue clones a schema graph, retaining shared references and cycles
+// within the copy without retaining any references to the original.
+func copyValue(value *registry.Value, seen map[*registry.Value]*registry.Value) *registry.Value {
+	if value == nil {
+		return nil
+	}
+	if copied, ok := seen[value]; ok {
+		return copied
+	}
+
+	copied := new(registry.Value)
+	*copied = *value
+	seen[value] = copied
+	if value.Values != nil {
+		copied.Values = make([]*registry.Value, len(value.Values))
+		for i, child := range value.Values {
+			copied.Values[i] = copyValue(child, seen)
+		}
+	}
+	return copied
+}
+
+// CopyService copies a service, its nodes, endpoints, metadata and schemas.
 func CopyService(service *registry.Service) *registry.Service {
 	// copy service
 	s := new(registry.Service)
@@ -73,11 +94,14 @@ func CopyService(service *registry.Service) *registry.Service {
 	s.Nodes = nodes
 
 	// copy endpoints
+	seen := make(map[*registry.Value]*registry.Value)
 	eps := make([]*registry.Endpoint, len(service.Endpoints))
 	for j, ep := range service.Endpoints {
 		e := new(registry.Endpoint)
 		*e = *ep
 		e.Metadata = maps.Clone(ep.Metadata)
+		e.Request = copyValue(ep.Request, seen)
+		e.Response = copyValue(ep.Response, seen)
 		eps[j] = e
 	}
 	s.Endpoints = eps

@@ -118,3 +118,46 @@ func TestCopyServiceMetadata(t *testing.T) {
 		})
 	}
 }
+
+func TestCopyServiceSchemaGraph(t *testing.T) {
+	shared := &registry.Value{Name: "Shared", Values: []*registry.Value{}}
+	root := &registry.Value{Name: "Root", Type: "object"}
+	root.Values = []*registry.Value{shared, nil, root, shared}
+	service := &registry.Service{
+		Endpoints: []*registry.Endpoint{
+			{Request: root, Response: shared},
+			{Request: shared},
+			{Response: &registry.Value{Name: "Leaf"}},
+		},
+	}
+	copied := CopyService(service)
+	request := copied.Endpoints[0].Request
+	response := copied.Endpoints[0].Response
+	if request == root || response == shared {
+		t.Fatal("schema copy retained original pointers")
+	}
+	if request.Name != root.Name || request.Type != root.Type || len(request.Values) != 4 {
+		t.Fatal("schema copy lost root fields")
+	}
+	if request.Values[0] != response || request.Values[3] != response || copied.Endpoints[1].Request != response {
+		t.Error("schema copy lost shared references")
+	}
+	if request.Values[2] != request {
+		t.Error("schema copy lost cyclic reference")
+	}
+	if request.Values[1] != nil || copied.Endpoints[1].Response != nil || copied.Endpoints[2].Request != nil {
+		t.Error("schema copy lost nil values")
+	}
+	if response.Values == nil || len(response.Values) != 0 || copied.Endpoints[2].Response.Values != nil {
+		t.Error("schema copy lost nil/empty slice distinction")
+	}
+	request.Values[0] = nil
+	response.Name = "Changed"
+	if root.Values[0] != shared || shared.Name != "Shared" {
+		t.Error("schema copy mutated original graph")
+	}
+	again := CopyService(service)
+	if again.Endpoints[0].Request == request || again.Endpoints[0].Response == response {
+		t.Error("separate copies share schema pointers")
+	}
+}
