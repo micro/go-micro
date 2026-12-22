@@ -29,6 +29,7 @@ type HandlerOptions struct {
 // 4. Adds account to context
 // 5. Calls the handler if authorized
 //
+// Returns 500 Internal Server Error if the auth provider is not configured.
 // Returns 401 Unauthorized if token is missing/invalid.
 // Returns 403 Forbidden if account lacks necessary permissions.
 //
@@ -53,6 +54,10 @@ func AuthHandler(opts HandlerOptions) server.HandlerWrapper {
 					// Skip auth, proceed to handler
 					return h(ctx, req, rsp)
 				}
+			}
+
+			if opts.Auth == nil {
+				return errors.InternalServerError(req.Service(), "auth provider is not configured")
 			}
 
 			// Extract metadata from context

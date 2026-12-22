@@ -57,6 +57,9 @@ func TestCliSourceDefault(t *testing.T) {
 		&cli.StringFlag{
 			Name: "test.failfast",
 		},
+		&cli.BoolFlag{
+			Name: "test.short",
+		},
 		&cli.StringFlag{
 			Name:    "flag",
 			Usage:   "It changes something",
