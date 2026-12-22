@@ -170,7 +170,10 @@ func (b *SSEBroadcaster) subscribeToTopic(topic string) error {
 	go func() {
 		for {
 			select {
-			case event := <-eventChan:
+			case event, ok := <-eventChan:
+				if !ok {
+					return
+				}
 				b.Broadcast(event.Payload)
 			case <-b.stopCh:
 				return
