@@ -4,8 +4,13 @@ These instructions apply to the entire repository.
 
 ## Engineering principles
 
-- Go Micro is a framework for applications built from services and agents.
+- Go Micro is an agent harness and service framework for Go.
   Services are first-class; AI and model credentials must remain optional.
+- When choosing harness work, reproduce a real task from an existing project.
+  Measure time to a verified edit, retries, recovery after interruption or
+  effort to expose a service as a tool. Aim for an order-of-magnitude gain
+  where possible. Compare like-for-like with the same model and task checks.
+  Keep workspace-specific features in Mu, the personal AI workspace built on Go Micro.
 - Prefer small Go interfaces, sensible defaults and standard Go conventions.
   Reuse existing packages, tests and harnesses before adding abstractions.
 - Preserve compatibility within v6. Do not reintroduce removed subsystems or

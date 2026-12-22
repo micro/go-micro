@@ -1,11 +1,17 @@
 # Go Micro
 
-Go Micro is a Go framework for building applications with services and agents.
+**Go Micro is an open-source agent harness and service framework for Go.**
 
-It provides RPC, service discovery, messaging, storage, and configuration.
-Agents use services as tools to carry out work.
-The gateway exposes services through HTTP and MCP for other applications and agents.
-Each component uses a Go interface with a default implementation that can be replaced.
+Use `micro chat` to work on an existing project in your terminal, or embed
+an agent in your own Go application. The harness manages model calls,
+tool execution, conversation history and recovery.
+
+Build services with RPC, discovery, messaging and storage. Agents can use
+those services as tools, and the gateway can expose them over HTTP and MCP.
+You can run services without an AI model.
+
+[Mu](https://github.com/micro/mu) is a personal AI workspace built on Go Micro.
+It uses the harness to give its assistant access to authorised services.
 
 ## Features
 
@@ -20,6 +26,21 @@ Install the released CLI with Go 1.26 or newer:
 ```sh
 go install go-micro.dev/v6/cmd/micro@v6.18.0
 export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
+### Work on an existing project
+
+With a [model provider](https://go-micro.dev/docs/guides/chat-with-services.html) configured, run this from your project directory.
+
+```sh
+micro chat
+```
+
+Try asking “Where does this project start, and how do I run its tests?”
+
+### Build a service without a model
+
+```sh
 micro new hello
 cd hello
 micro run
@@ -31,8 +52,7 @@ In another terminal (with the CLI on your PATH), call the service:
 micro call hello Hello.Call '{"name":"Alice"}'
 ```
 
-No model or protobuf compiler is required. Use `micro chat` with a configured
-model provider to talk to running services, or scaffold a hosted agent with
+No protobuf compiler is required. You can also scaffold a hosted agent with
 `micro new assistant --agent`.
 
 The current source checkout also supports `micro new assistant --type agent`
