@@ -76,19 +76,19 @@ func AuthHandler(opts HandlerOptions) server.HandlerWrapper {
 			}
 
 			// Verify token and get account
-			var account *auth.Account
-			if opts.Auth != nil {
-				account, err = opts.Auth.Inspect(token)
-				if err != nil {
-					if err == auth.ErrInvalidToken {
-						return errors.Unauthorized(req.Service(), "invalid token")
-					}
-					return errors.Unauthorized(req.Service(), "token verification failed: %v", err)
+			account, err := opts.Auth.Inspect(token)
+			if err != nil {
+				if err == auth.ErrInvalidToken {
+					return errors.Unauthorized(req.Service(), "invalid token")
 				}
+				return errors.Unauthorized(req.Service(), "token verification failed: %v", err)
+			}
+			if account == nil {
+				return errors.Unauthorized(req.Service(), "invalid token")
 			}
 
 			// Check authorization if rules are provided
-			if opts.Rules != nil && account != nil {
+			if opts.Rules != nil {
 				resource := &auth.Resource{
 					Name:     req.Service(),
 					Type:     "service",
@@ -104,9 +104,7 @@ func AuthHandler(opts HandlerOptions) server.HandlerWrapper {
 			}
 
 			// Add account to context for handler to use
-			if account != nil {
-				ctx = auth.ContextWithAccount(ctx, account)
-			}
+			ctx = auth.ContextWithAccount(ctx, account)
 
 			// Call the handler
 			return h(ctx, req, rsp)
