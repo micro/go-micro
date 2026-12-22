@@ -64,7 +64,7 @@ func Set(ctx context.Context, k, v string) context.Context {
 		md = make(Metadata)
 	}
 	if v == "" {
-		delete(md, k)
+		md.Delete(k)
 	} else {
 		md[k] = v
 	}
