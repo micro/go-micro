@@ -116,11 +116,14 @@ func (c *storeCheckpoint) Load(ctx context.Context, runID string) (Run, bool, er
 		return Run{}, false, err
 	}
 	recs, err := c.store.Read(runID)
-	if err == store.ErrNotFound || len(recs) == 0 {
+	if err == store.ErrNotFound {
 		return Run{}, false, nil
 	}
 	if err != nil {
 		return Run{}, false, err
+	}
+	if len(recs) == 0 {
+		return Run{}, false, nil
 	}
 	var run Run
 	if err := json.Unmarshal(recs[0].Value, &run); err != nil {
