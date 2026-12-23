@@ -5,19 +5,12 @@ Create and run Go Micro services, agents and apps.
 ## Install
 
 ```sh
-go install go-micro.dev/v6/cmd/micro@latest
+go install go-micro.dev/v6/cmd/micro@v6.19.0
 ```
 
-The new `--type` options require the current source until the next release.
-To try them from a Go Micro checkout:
-
-```sh
-go build -o micro ./cmd/micro
-export MICRO_NEW_GO_MICRO_REPLACE="$PWD"
-```
-
-Use that binary to generate projects. The replacement points their dependencies
-at the same checkout; it is only needed for source development.
+The `--type` options are available in v6.19.0. Leave
+`MICRO_NEW_GO_MICRO_REPLACE` unset for released projects; a local replacement is
+only needed when testing a source checkout.
 
 ## Create and run
 
