@@ -47,8 +47,7 @@ micro gateway --address 127.0.0.1:8080 \
 ```
 
 This restricts MCP, not the separate HTTP API. In v6.18.0, the default catalog
-can include framework registry, storage and broker operations. In the current
-source version, these operations are excluded unless you pass
+can include framework registry, storage and broker operations. In v6.19.0, these operations are excluded unless you pass
 `--mcp-framework-tools`; when an auth provider is configured, they require
 `micro:admin`. Use an explicit tool allowlist on either version.
 
@@ -64,8 +63,7 @@ micro --registry memory gateway --address 127.0.0.1:8080 \
 ```
 
 `--mcp-grpc` is repeatable and uses TLS by default. The example explicitly uses
-plaintext for a local server. These flags and the framework-tool opt-in require
-the current source version until the next release.
+plaintext for a local server. These flags and the framework-tool opt-in are available in v6.19.0.
 
 Only unary RPCs are exposed. Tools are named
 `<name>.<protobuf_service_with_underscores>.<method>`; for example,

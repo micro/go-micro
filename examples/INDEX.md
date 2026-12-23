@@ -9,7 +9,7 @@ Mock-model examples do not require provider credentials.
 
 | Goal | Start here | Run or verify | Then try |
 |------|------------|---------------|----------|
-| Run a first service | [Getting started](https://go-micro.dev/docs/quickstart.html) | Follow the v6.18.0 install and RPC steps | [`first-agent`](./first-agent/) |
+| Run a first service | [Getting started](https://go-micro.dev/docs/quickstart.html) | Follow the v6.19.0 install and RPC steps | [`first-agent`](./first-agent/) |
 | Run the smallest no-secret agent | [`first-agent`](./first-agent/) | `go run ./examples/first-agent` | [`agent-demo`](./agent-demo/) for a larger service-backed agent |
 | Prove the maintained 0→hero path | [`support`](./support/) | `go run ./examples/support` and `go test ./examples/support` | [`zero-to-hero` guide](../internal/website/content/en/docs/guides/zero-to-hero.md) |
 | See planning and delegation | [`agent-plan-delegate`](./agent-plan-delegate/) | `go run ./examples/agent-plan-delegate` | [`plan-delegate` guide](../internal/website/content/en/docs/guides/plan-delegate.md) |

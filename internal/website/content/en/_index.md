@@ -15,7 +15,7 @@ params:
 <a class="micro-button micro-button-secondary" href="https://github.com/micro/go-micro">GitHub</a>
 </div>
 <p class="micro-caption">Open source · Apache 2.0</p>
-<p class="micro-caption">Services and agents are available in <a href="https://github.com/micro/go-micro/releases/tag/v6.18.0">v6.18.0</a>. The app package and app scaffold are a preview from current source.</p>
+<p class="micro-caption">Services, agents and apps are available in <a href="https://github.com/micro/go-micro/releases/tag/v6.19.0">v6.19.0</a>.</p>
 </div>
 <figure class="micro-example" aria-label="Build with Go Micro">
 <div class="micro-example-tabs" role="tablist" aria-label="Code examples" hidden>
@@ -39,7 +39,7 @@ if err != nil {
 	log.Fatal(err)
 }
 {{< /highlight >}}
-<p>Implement your task operations in Go. Applications, other services and agents can call them. Follow the quickstart for a complete, runnable service on v6.18.0.</p>
+<p>Implement your task operations in Go. Applications, other services and agents can call them. Follow the quickstart for a complete, runnable service on v6.19.0.</p>
 <a href="/docs/quickstart.html">Build a service →</a>
 </div>
 <div id="example-agents" class="micro-example-panel">
@@ -68,7 +68,7 @@ if err != nil {
 	log.Fatal(err)
 }
 {{< /highlight >}}
-<p>Run your service and agent together. Serve your frontend from ui, with service and chat routes included. Current-source preview, not in v6.18.0.</p>
+<p>Run your service and agent together. Serve your frontend from ui, with service and chat routes included.</p>
 <a href="/docs/apps.html">Build an app →</a>
 </div>
 </figure>
@@ -88,7 +88,7 @@ if err != nil {
 </li>
 <li>
 <h2>Apps</h2>
-<p>Bring a web interface, agents and services together in one application. Share startup, discovery and shutdown. Current-source preview.</p>
+<p>Bring a web interface, agents and services together in one application. Share startup, discovery and shutdown.</p>
 <a href="/docs/apps.html">Build an app →</a>
 </li>
 </ul>

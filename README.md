@@ -24,7 +24,7 @@ It uses the harness to give its assistant access to authorised services.
 Install the released CLI with Go 1.26 or newer:
 
 ```sh
-go install go-micro.dev/v6/cmd/micro@v6.18.0
+go install go-micro.dev/v6/cmd/micro@v6.19.0
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
@@ -36,7 +36,34 @@ With a [model provider](https://go-micro.dev/docs/guides/chat-with-services.html
 micro chat
 ```
 
-Try asking “Where does this project start, and how do I run its tests?”
+For a reproducible first task, use a disposable checkout of this repository:
+
+```sh
+git clone --branch v6.19.0 https://github.com/micro/go-micro.git
+cd go-micro
+micro chat
+```
+
+Ask the agent:
+
+> Make an empty name return Hello stranger. Keep Hello Alice working, add
+> an empty-name RPC assertion to TestGreeterRPC in examples/hello-world,
+> and run go test -count=1 ./examples/hello-world.
+
+Review each proposed write or command before approving it. After chat,
+verify the result yourself:
+
+```sh
+git diff
+go test -count=1 ./examples/hello-world
+```
+
+The diff should be confined to the greeting handler and its test. Model
+responses vary; the test and the diff, not the agent's reply, establish success.
+The [released CLI verification](https://github.com/micro/go-micro/actions/runs/51296808509)
+executed this repository task using a scripted model, real approved edits,
+and the RPC test. It also exercised session recovery. This is not evidence
+of live-model coding quality.
 
 ### Build a service without a model
 
@@ -55,10 +82,10 @@ micro call hello Hello.Call '{"name":"Alice"}'
 No protobuf compiler is required. You can also scaffold a hosted agent with
 `micro new assistant --agent`.
 
-The current source checkout also supports `micro new assistant --type agent`
-and `micro new myapp --type app`. The `--type` flag and browser app scaffold
-are not in v6.18.0. See [getting started](https://go-micro.dev/docs/quickstart.html)
-for separate source-development instructions and a plain Go service example.
+The released CLI also supports `micro new myapp --type app`.
+See [getting started](https://go-micro.dev/docs/quickstart.html) for the
+model-free service path and [apps](https://go-micro.dev/docs/apps.html)
+for composing an application.
 
 - [Build and run a service](https://go-micro.dev/docs/quickstart.html) — Go code and RPC; no model needed.
 - [Expose services to agents](https://go-micro.dev/docs/guides/cli-gateway.html) — connect your existing agent through MCP, including reflected gRPC services.

@@ -6,11 +6,11 @@ Go Micro Command Line
 
 ## Install the CLI
 
-The interactive chat features documented here are on `master`, not yet in the
-latest tagged release. Install Go 1.26 or newer, then install the development CLI:
+The interactive chat features documented here are available in v6.19.0.
+Install Go 1.26 or newer, then install the released CLI:
 
 ```
-go install go-micro.dev/v6/cmd/micro@master
+go install go-micro.dev/v6/cmd/micro@v6.19.0
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
@@ -567,8 +567,8 @@ service catalog. Framework registry/store/broker tools require `--mcp-framework-
 
 Use `--mcp-grpc name=host:port` to expose an existing gRPC server with reflection
 as MCP tools (unary methods only; TLS by default). `--mcp-grpc-insecure` selects
-plaintext for local development. These new flags require the current source
-version until the next release. See the [gateway guide](https://go-micro.dev/docs/guides/cli-gateway.html)
+plaintext for local development. These flags are available in v6.19.0.
+See the [gateway guide](https://go-micro.dev/docs/guides/cli-gateway.html)
 for discovery, embedding and remote access.
 
 Each listener requires authentication by default when bound beyond loopback.
