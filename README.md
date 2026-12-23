@@ -60,9 +60,10 @@ go test -count=1 ./examples/hello-world
 
 The diff should be confined to the greeting handler and its test. Model
 responses vary; the test and the diff, not the agent's reply, establish success.
-The [released CLI terminal fixture](https://github.com/micro/go-micro/actions/runs/51296353142)
-exercises real writes, commands, approvals and session recovery with scripted
-model responses; it is not evidence of live-model coding quality.
+The [released CLI verification](https://github.com/micro/go-micro/actions/runs/51296808509)
+executed this repository task using a scripted model, real approved edits,
+and the RPC test. It also exercised session recovery. This is not evidence
+of live-model coding quality.
 
 ### Build a service without a model
 
