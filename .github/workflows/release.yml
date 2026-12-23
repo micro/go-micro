@@ -1,175 +1,45 @@
-name: Published v6.19.0 archive diagnostic (read only)
+name: Published v6.19.0 chat journey (read only)
 on:
   push:
-    branches: ["codex/5096-candidate-archive-probe-4e8d252"]
+    branches: ["codex/5096-published-chat-probe-v619"]
 permissions:
   contents: read
 jobs:
-  published:
-    name: Published native archive and public module
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            asset: micro_linux_amd64.tar.gz
-          - os: macos-15
-            asset: micro_darwin_arm64.tar.gz
-          - os: macos-15-intel
-            asset: micro_darwin_amd64.tar.gz
-          - os: windows-latest
-            asset: micro_windows_amd64.zip
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+  chat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4.4.0
         with:
           ref: 99d05f46e8aaaeadb21528b4dcec2e26968cd0d9
           persist-credentials: false
-      - uses: actions/setup-go@v5.6.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Verify checksum and execute archive-installed CLI
+      - name: Install checksum-verified published CLI
         shell: bash
-        env:
-          ASSET: ${{ matrix.asset }}
         run: |
-          set -eu
-          python - <<'PY'
-          import hashlib
-          import os
-          import pathlib
-          import platform
-          import subprocess
-          import tempfile
-          import zipfile
-
-          root = pathlib.Path.cwd()
-          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "99d05f46e8aaaeadb21528b4dcec2e26968cd0d9"
-          import urllib.request
-          archives = pathlib.Path(os.environ['RUNNER_TEMP'])
-          asset = archives / os.environ['ASSET']
-          checksum = archives / 'go-micro_6.19.0_checksums.txt'
-          for dest in (asset, checksum):
-              with urllib.request.urlopen('https://github.com/micro/go-micro/releases/download/v6.19.0/' + dest.name, timeout=120) as response, dest.open('wb') as out:
-                  out.write(response.read())
-          entries = [line.split() for line in checksum.read_text().splitlines() if line.strip()]
-          expected = [parts[0] for parts in entries if len(parts) == 2 and parts[1].lstrip("*") == asset.name]
-          assert len(expected) == 1, expected
-          digest = hashlib.sha256(asset.read_bytes()).hexdigest()
-          assert digest == expected[0], (asset.name, digest, expected)
-          print("PASS archive checksum:", asset.name, digest, flush=True)
-          with tempfile.TemporaryDirectory(prefix="micro-archive-") as tmp:
-              target = pathlib.Path(tmp) / "bin"
-              target.mkdir()
-              env = os.environ.copy()
-              for key in list(env):
-                  if key.startswith("MICRO_"):
-                      env.pop(key)
-              if platform.system() == "Windows":
-                  # Windows has a ZIP asset, not a shell installer.
-                  with zipfile.ZipFile(asset) as z:
-                      entries = [name for name in z.namelist() if pathlib.PurePosixPath(name).name == "micro.exe" and not name.endswith("/")]
-                      assert len(entries) == 1, entries
-                      exe = target / "micro.exe"
-                      exe.write_bytes(z.read(entries[0]))
-              else:
-                  env.update(MICRO_VERSION="v6.19.0", MICRO_INSTALL_DIR=str(target), MICRO_INSTALL_ARCHIVE=str(asset))
-                  subprocess.run(["sh", "scripts/install.sh"], env=env, check=True, timeout=120)
-                  exe = target / "micro"
-              env["PATH"] = str(target) + os.pathsep + env["PATH"]
-              output = subprocess.check_output([str(exe), "--version"], env=env, text=True, timeout=30)
-              print(output, flush=True)
-              assert "6.19.0" in output, output
-              build = subprocess.check_output(["go", "version", "-m", str(exe)], env=env, text=True, timeout=30)
-              print(build, flush=True)
-              # GoReleaser hooks may make the build tree dirty, as in the published v6.18.0.
-              # Verify the source revision and the actual scaffold requirement separately.
-              mods = [line.split()[2] for line in build.splitlines() if line.split()[:2] == ["mod", "go-micro.dev/v6"]]
-              assert mods in (["v6.19.0"], ["v6.19.0+dirty"]), mods
-              assert "vcs.revision=99d05f46e8aaaeadb21528b4dcec2e26968cd0d9" in build, "published revision mismatch"
-              for args in (["new", "--help"], ["run", "--help"], ["call", "--help"]):
-                  subprocess.run([str(exe), *args], env=env, check=True, timeout=30)
-              print("PASS native archive installation and CLI execution (published archive):", platform.platform(), flush=True)
-              import json
-              import shutil
-              work = pathlib.Path(tmp)
-              real_go = shutil.which("go", path=env["PATH"])
-              assert real_go, "Go toolchain missing"
-              env.update(GOWORK="off", GO111MODULE="on", GOFLAGS="", REAL_GO=real_go)
-              home = work / "home"
-              home.mkdir()
-              for key in list(env):
-                  if key.startswith("MICRO_") or key.endswith("_API_KEY"):
-                      env.pop(key)
-              for key in ("GOPATH", "GOCACHE"):
-                  env[key] = subprocess.check_output([real_go, "env", key], text=True).strip()
-              env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / "config"), GOPROXY="https://proxy.golang.org", GOSUMDB="sum.golang.org", GONOSUMDB="", GOPRIVATE="", GONOPROXY="", GOINSECURE="", GOMODCACHE=str(work / "modcache"))
-              wrapper_src = work / "wrapper.go"
-              wrapper_src.write_text("""package main
-          import ("os"; "os/exec")
-          func main() {
-              if len(os.Args) >= 3 && os.Args[1] == "mod" && os.Args[2] == "tidy" {
-                  b, err := os.ReadFile("go.mod"); if err != nil { panic(err) }
-                  if err := os.WriteFile(os.Getenv("INITIAL_MOD"), b, 0600); err != nil { panic(err) }
-              }
-              c := exec.Command(os.Getenv("REAL_GO"), os.Args[1:]...)
-              c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
-              if err := c.Run(); err != nil {
-                  if e, ok := err.(*exec.ExitError); ok { os.Exit(e.ExitCode()) }
-                  panic(err)
-              }
+          set -euo pipefail
+          work="$RUNNER_TEMP/published-chat"
+          mkdir -p "$work/bin"
+          curl -fsSL --retry 3 https://github.com/micro/go-micro/releases/download/v6.19.0/micro_linux_amd64.tar.gz -o "$work/micro_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 https://github.com/micro/go-micro/releases/download/v6.19.0/go-micro_6.19.0_checksums.txt -o "$work/checksums.txt"
+          (cd "$work"; grep ' micro_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -)
+          MICRO_VERSION=v6.19.0 MICRO_INSTALL_DIR="$work/bin" MICRO_INSTALL_ARCHIVE="$work/micro_linux_amd64.tar.gz" sh scripts/install.sh
+          "$work/bin/micro" --version | grep '6.19.0'
+      - name: Run tagged terminal fixture with measured verified edit
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/published-chat"
+          python3 - "$work/run.py" <<'PY'
+          import sys
+          from pathlib import Path
+          script = Path("internal/harness/chat/run.py").read_text()
+          edits = {
+              '        t.send("Update the greeting")': '        start = time.monotonic()\n        t.send("Update the greeting")',
+              '        assert (project / "greeting.txt").read_text() == "hello\\n"': '        assert (project / "greeting.txt").read_text() == "hello\\n"\n        print(f"MEASURE: prompt to verified edit seconds={time.monotonic()-start:.3f}; approvals=2; fixture only", flush=True)',
           }
-          """)
-              wrapper = target / ("go.exe" if platform.system() == "Windows" else "go")
-              subprocess.run([real_go, "build", "-o", str(wrapper), str(wrapper_src)], env=env, check=True, timeout=180)
-              project = work / "projects"
-              project.mkdir()
-              for name, flags in (("hello", []), ("weather", ["--agent"]), ("helloapp", ["--type=app"])):
-                  initial = work / (name + ".initial.mod")
-                  env["INITIAL_MOD"] = str(initial)
-                  subprocess.run([str(exe), "new", name, *flags], cwd=project, env=env, check=True, timeout=240)
-                  mod = json.loads(subprocess.check_output([real_go, "mod", "edit", "-json", str(initial)], env=env, text=True, timeout=30))
-                  pins = [r["Version"] for r in mod["Require"] if r["Path"] == "go-micro.dev/v6"]
-                  assert pins == ["v6.19.0"] and not mod.get("Replace"), mod
-                  resolved = json.loads(subprocess.check_output([real_go, "list", "-m", "-json", "go-micro.dev/v6"], cwd=project / name, env=env, text=True, timeout=60))
-                  assert resolved["Version"] == "v6.19.0" and not resolved.get("Replace"), resolved
-                  downloaded = json.loads(subprocess.check_output([real_go, "mod", "download", "-json", "go-micro.dev/v6"], cwd=project / name, env=env, text=True, timeout=60))
-                  assert not downloaded.get("Error") and downloaded["Version"] == "v6.19.0" and downloaded.get("Sum") and downloaded.get("GoModSum"), downloaded
-                  print("PASS: public module downloaded with sumdb enabled:", downloaded["Sum"], flush=True)
-                  subprocess.run([real_go, "build", "./..."], cwd=project / name, env=env, check=True, timeout=240)
-                  print("PASS native archive scaffold exact pin, public module, no replace, compilation:", name, flush=True)
-              if platform.system() == "Linux":
-                  import signal
-                  import time
-                  log = work / "service.log"
-                  with log.open("wb") as out:
-                      server = subprocess.Popen([str(exe), "run"], cwd=project / "hello", env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-                      try:
-                          deadline = time.monotonic() + 180
-                          last = ""
-                          while time.monotonic() < deadline:
-                              assert server.poll() is None, "service supervisor exited"
-                              try:
-                                  reply = subprocess.run([str(exe), "call", "hello", "Hello.Call", '{"name":"Alice"}'], cwd=project / "hello", env=env, capture_output=True, text=True, timeout=5)
-                                  last = reply.stdout + reply.stderr
-                                  if reply.returncode == 0 and "Hello Alice" in last:
-                                      print("PASS published CLI real service RPC:", last, flush=True)
-                                      break
-                              except subprocess.TimeoutExpired:
-                                  pass
-                              time.sleep(2)
-                          else:
-                              raise RuntimeError("service call timed out: " + last)
-                          server.send_signal(signal.SIGINT)
-                          server.wait(timeout=30)
-                          assert server.returncode == 0, server.returncode
-                      finally:
-                          if server.poll() is None:
-                              os.killpg(server.pid, signal.SIGKILL)
-                              server.wait(timeout=10)
-                          print(log.read_text(errors="replace"), flush=True)
-                  assert "Deregistering node" in log.read_text(errors="replace")
-                  print("PASS published service graceful shutdown and deregistration", flush=True)
+          for old, new in edits.items():
+              assert script.count(old) == 1, old
+              script = script.replace(old, new)
+          Path(sys.argv[1]).write_text(script)
           PY
+          python3 "$work/run.py" "$work/bin/micro"
