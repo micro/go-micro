@@ -30,7 +30,7 @@ func (e *DiscoveryError) As(target interface{}) bool {
 	return false
 }
 func (e *DiscoveryError) Is(target error) bool {
-	return target == registry.ErrNotFound && (errors.Is(e.Cause, selector.ErrNotFound) || errors.Is(e.Cause, registry.ErrNotFound))
+	return e.status.Is(target) || (target == registry.ErrNotFound && (errors.Is(e.Cause, selector.ErrNotFound) || errors.Is(e.Cause, registry.ErrNotFound)))
 }
 
 // NewDiscoveryError translates selection failures consistently for RPC clients.
