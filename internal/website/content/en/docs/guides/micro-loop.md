@@ -2,80 +2,52 @@
 title: "`micro loop` quickstart"
 ---
 
-`micro loop` scaffolds the autonomous improvement loop that Go Micro uses on
-this repository: GitHub Actions workflows for planning, building, evaluation
-feedback, coherence, security, and release. Use it when you want a repository to
-continuously turn a ranked queue into small PRs while CI remains the merge gate.
+In current source, `micro loop` scaffolds a maintainer-driven GitHub Actions
+builder. A human selects a scoped issue, Copilot can propose a PR, and CI and
+human review remain the merge gates. Published CLI releases may differ.
 
-## 1. Initialize the loop
+## 1. Initialize
 
-Run the default loop from the repository root:
+From the repository root:
 
 ```bash
 micro loop init
 ```
 
-For every role used by Go Micro itself, scaffold all workflows:
+By default this writes `.github/workflows/loop-builder.yml` (action name
+**Loop: Builder**), `.github/loop/NORTH_STAR.md`, and
+`.github/loop/PRIORITIES.md`. The default role is **builder** only. Edit the
+North Star and keep a bounded, maintainer-selected queue of existing open issues,
+each scoped for one PR. The queue is guidance; the workflow does not select an
+issue from it.
+
+The builder has only a manual `workflow_dispatch` trigger: it accepts an existing
+open issue number, checks that it is not a PR, and uses the GitHub REST API to
+assign `copilot-swe-agent[bot]`. It has no cron and does not auto-merge PRs.
+
+## 2. Configure access
+
+Create a fine-grained **user PAT** with access to the repository and store it as
+the repository Actions secret `LOOP_TOKEN`. Grant repository **Metadata: read**
+and **Actions, Contents, Issues, and Pull requests: read and write**. The user
+must have the necessary repository permissions and a plan/entitlement supporting
+Copilot coding agent; enable the agent for the repository or organization as
+required by GitHub. Organization policies and token approval may also apply.
+
+To use a different secret name when generating the workflow:
 
 ```bash
-micro loop init --roles all
+micro loop init --token-secret MY_LOOP_TOKEN
 ```
 
-The command writes:
+Keep the PAT secret and rotate it according to your security policy. The workflow
+uses the token for assignment; it does not establish that the agent can complete
+work or open a PR.
 
-- `.github/loop/NORTH_STAR.md` — the direction every increment should optimize.
-- `.github/loop/PRIORITIES.md` — the ranked queue; the builder takes the top open issue.
-- `.github/loop/prompts/*.md` — editable policy for planner, builder, triage, coherence, and security roles.
-- `.github/workflows/loop-*.yml` — generated GitHub Actions mechanics.
+## 3. Require CI and human review
 
-Edit the files under `.github/loop/` to steer the loop. Re-run
-`micro loop init --roles all --force` only when you want to regenerate workflow
-mechanics from the installed CLI.
-
-## 2. Configure the dispatch token
-
-The scheduled builder needs a repository secret containing a token from a user
-account that the coding agent will answer. Go Micro names that secret
-`CODEX_TRIGGER_TOKEN` by default. If you use another secret name, pass it when
-you initialize the loop:
-
-```bash
-micro loop init --agent @codex --token-secret LOOP_TOKEN --roles all
-```
-
-The token needs enough repository permission to open issues, comment, push
-branches, create pull requests, and enable auto-merge. Run `gh auth setup-git` in
-the environment that will push branches so `git push` uses the same credentials
-as `gh`.
-
-## Choosing an agent
-
-The loop is **agent-agnostic by design**. Each run opens a fresh tracking issue
-and summons the agent with an `@mention` comment; the prompt file
-(`.github/loop/prompts/<role>.md`) is the instruction. Any coding agent that
-(a) responds to an `@mention` on an issue and (b) can open a PR with `gh` works —
-you select it with `--agent`.
-
-- **Codex** (`--agent @codex`, the default). Point `--token-secret` at a PAT for
-  the user account Codex follows, and make sure the Codex environment installs
-  `gh` and runs `gh auth setup-git`. This is the path Go Micro itself runs on.
-- **Claude Code** (`--agent @claude`). Install
-  [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action)
-  in the repo so a workflow responds to `@claude` comments and runs Claude with a
-  repo-scoped token; then the loop's dispatch triggers it like any other mention.
-- **Any other mention-driven agent** — pass its handle to `--agent`. The
-  mechanics don't care which agent it is.
-
-Not supported by the mention model: agents triggered by **issue assignment**
-rather than a comment (e.g. GitHub Copilot's coding agent, which you assign an
-issue to). The dispatch would need an "assign" adapter for those; it isn't wired
-yet, so stick to mention-driven agents.
-
-## 3. Make CI the gate
-
-The loop should not be its own reviewer. Protect the default branch so PRs merge
-only after the required checks pass. At minimum, require the same commands the
-Go Micro loop verifies locally and in CI:
+Protect the default branch and require appropriate checks and human review
+before merging. For Go Micro these include:
 
 ```bash
 go build ./...
@@ -83,35 +55,55 @@ go test ./...
 golangci-lint run ./...
 ```
 
-If your repository has a harness or end-to-end grader, make that required too.
-Keep human approval requirements out of the autonomous path unless you intend the
-loop to pause for review.
+Require the relevant harness or end-to-end checks too. A successful assignment
+or green workflow is not a review, and passing CI alone is not permission to
+merge.
 
-## 4. Verify the wiring
+## 4. Verify and operate
 
-After editing the North Star, queue, prompts, token secret, and branch
-protection, run:
+Run:
 
 ```bash
 micro loop verify
 ```
 
-`micro loop verify` checks that the loop direction, queue, prompts, role
-workflows, and non-loop CI gate are present. Fix any reported missing items
-before relying on scheduled increments.
+This is a static check for direction, queue, role workflows and applicable
+prompts; it warns if no non-loop workflow is present. It cannot verify token
+permissions, Copilot availability, branch protection, actual CI requirements, or
+that assignment starts a session or produces a PR.
 
-## 5. Operate the queue
+Commit the generated files, then use **Actions → Loop: Builder → Run workflow**
+and enter the maintainer-selected issue number. Check the run result and the
+issue's assignees, then look for Copilot's eyes reaction/session and a linked PR.
+Assignment alone is not proof that a session started or a PR will appear.
+There is no automatic retry. Before retrying manually, check the assignee,
+session, and linked PR to avoid duplicate work; if Copilot is already assigned,
+the workflow leaves the assignment in place rather than restarting it. Review
+and merge the resulting PR only after the required checks and human review.
 
-Keep one ranked list in `.github/loop/PRIORITIES.md`. Each item should link a
-scoped issue and be small enough for one PR. The builder closes both the priority
-issue and the per-run tracker issue in the PR body, for example:
+## Optional legacy mention adapter
 
-```text
-Closes #1234
-Closes #5678
+For an agent that responds to issue mentions, explicitly opt in to the legacy
+adapter and choose its roles:
+
+```bash
+micro loop init --dispatch mention --agent @agent --roles planner,builder,triage
 ```
 
-Use the North Star to keep the queue honest: favor small improvements that move
-developers through the services → agents lifecycle, and surface
-breaking API or brand/positioning decisions for humans instead of auto-merging
-them.
+This adapter generates scheduled and event-driven workflows and role prompts
+under `.github/loop/prompts/`; check the agent's installation, token, and
+permission requirements and audit the generated workflows and prompts before
+enabling them. It is not the default Copilot assignment path.
+
+**Warning:** `--roles all` with `--dispatch mention` also generates a scheduled
+release workflow that can create tags and trigger releases. Select roles
+deliberately; do not enable automated releases without an explicit decision.
+
+## Migrating an existing loop
+
+`micro loop init --force` overwrites selected workflow mechanics, but preserves
+existing prompts, North Star, and priorities. It does **not** delete old role
+workflows. Explicitly disable or remove unwanted old workflows, especially
+scheduled release or mention workflows, and audit old prompts for instructions
+to auto-merge or release. Check existing agent sessions separately; replacing a
+workflow does not cancel them.

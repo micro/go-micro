@@ -1,11 +1,11 @@
 // Package loop implements the 'micro loop' command, which scaffolds and
 // verifies an autonomous improvement loop for a repository.
 //
-// The loop is a set of GitHub Actions workflows that dispatch a coding agent by
-// @mention on a fresh tracking issue each run. It has up to five roles:
+// The default loop assigns a maintainer-selected issue to Copilot. An optional
+// mention adapter can scaffold additional roles:
 //
 //	planner    keeps a ranked queue in .github/loop/PRIORITIES.md
-//	builder    builds the top open item as a single-concern PR (auto-merged on green CI)
+//	builder    builds a scoped issue as a single-concern PR
 //	triage     turns CI failures into scoped fix issues back into the queue
 //	coherence  keeps README/docs/CHANGELOG aligned with the North Star (opt-in)
 //	release    cuts the next patch tag when the branch has new commits (opt-in)
@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"text/template"
@@ -41,6 +42,7 @@ var templatesFS embed.FS
 type config struct {
 	// Shared.
 	DefaultBranch   string // base branch for the loop's PRs (e.g. main)
+	Dispatch        string // copilot assignment or mention
 	AgentMention    string // how the workflows summon the agent (e.g. @codex)
 	TokenSecret     string // repo secret holding the user PAT that drives dispatch
 	CIWorkflow      string // human-readable CI workflow name(s) triage watches
@@ -87,31 +89,26 @@ func init() {
 	cmd.Register(&cli.Command{
 		Name:  "loop",
 		Usage: "Scaffold an autonomous improvement loop for a repository",
-		Description: `Set up a self-improving loop for a repo: GitHub Actions workflows that
-dispatch a coding agent to plan, build, triage, and (optionally) keep docs
-coherent and cut releases — gated by CI.
+		Description: `Set up a GitHub Actions workflow to assign a scoped issue to Copilot.
+Maintainers control the queue and review PRs; CI remains the correctness gate.
 
-Roles (choose with --roles, default: planner,builder,triage):
+The optional mention adapter supports roles (choose with --roles):
   planner    keeps a ranked queue in .github/loop/PRIORITIES.md
-  builder    builds the top open item as a single-concern PR (auto-merged on green CI)
+  builder    builds the top open item as a single-concern PR
   triage     turns CI failures into scoped fix issues back into the queue
   coherence  keeps README/docs/CHANGELOG aligned with the North Star
   security   audits for vulnerabilities and files them (fixes stay human-reviewed)
   release    cuts the next patch tag when the branch has new commits
 
-Each dispatch role's instruction is an editable file in .github/loop/prompts/ —
-edit those to steer behavior. Direction lives in .github/loop/NORTH_STAR.md.
+Mention roles use editable instructions in .github/loop/prompts/. Copilot
+receives the selected issue's title and body as its task.
 
 Examples:
-  # Scaffold the default loop (planner, builder, triage)
+  # Scaffold the manual Copilot assignment workflow
   micro loop init
 
-  # The full loop, all five roles
-  micro loop init --roles all
-
-  # Customize the agent, token secret, base branch, and CI workflow name
-  micro loop init --agent @codex --token-secret LOOP_TOKEN \
-    --branch main --ci-workflow CI
+  # Optional mention-based adapter
+  micro loop init --dispatch mention --agent @agent --roles planner,builder,triage
 
   # Check that a repo is wired correctly
   micro loop verify`,
@@ -121,9 +118,10 @@ Examples:
 				Usage: "Scaffold the loop workflows, prompts, and queue into a repo",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "dir", Usage: "Target repo directory", Value: "."},
-					&cli.StringFlag{Name: "roles", Usage: "Comma-separated roles, or 'all'", Value: "planner,builder,triage"},
+					&cli.StringFlag{Name: "roles", Usage: "Comma-separated roles, or 'all' (mention adapter only)", Value: "builder"},
 					&cli.StringFlag{Name: "branch", Usage: "Base branch for the loop's PRs (auto-detected if empty)"},
-					&cli.StringFlag{Name: "agent", Usage: "How the workflows summon the agent — any @mention-driven coding agent (e.g. @codex, @claude)", Value: "@codex"},
+					&cli.StringFlag{Name: "dispatch", Usage: "Dispatch adapter: copilot or mention", Value: "copilot"},
+					&cli.StringFlag{Name: "agent", Usage: "Agent @mention (required for the mention adapter)"},
 					&cli.StringFlag{Name: "token-secret", Usage: "Repo secret holding the user PAT that drives dispatch", Value: "LOOP_TOKEN"},
 					&cli.StringFlag{Name: "ci-workflow", Usage: "CI workflow name(s) triage watches for failures (comma-separated)", Value: "CI"},
 					&cli.StringFlag{Name: "planner-cron", Usage: "Cron schedule for the planner", Value: "0 * * * *"},
@@ -156,6 +154,7 @@ func runInit(c *cli.Context) error {
 	ciNames := splitCSV(c.String("ci-workflow"))
 	cfg := config{
 		DefaultBranch:   c.String("branch"),
+		Dispatch:        c.String("dispatch"),
 		AgentMention:    strings.TrimSpace(c.String("agent")),
 		TokenSecret:     strings.TrimSpace(c.String("token-secret")),
 		CIWorkflow:      strings.Join(ciNames, ", "),
@@ -163,10 +162,25 @@ func runInit(c *cli.Context) error {
 		TagPrefix:       c.String("tag-prefix"),
 		ReleaseCron:     c.String("release-cron"),
 	}
+	if cfg.Dispatch != "copilot" && cfg.Dispatch != "mention" {
+		return fmt.Errorf("unknown dispatch adapter %q (valid: copilot, mention)", cfg.Dispatch)
+	}
+	if cfg.Dispatch == "copilot" && (len(roles) != 1 || roles[0] != "builder") {
+		return fmt.Errorf("copilot dispatch supports only the builder role")
+	}
+	if cfg.Dispatch == "copilot" && cfg.AgentMention != "" {
+		return fmt.Errorf("--agent requires --dispatch mention")
+	}
+	if cfg.Dispatch == "mention" && cfg.AgentMention == "" {
+		return fmt.Errorf("--agent is required for mention dispatch")
+	}
+	if !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(cfg.TokenSecret) {
+		return fmt.Errorf("invalid token secret name %q", cfg.TokenSecret)
+	}
 	if cfg.DefaultBranch == "" {
 		cfg.DefaultBranch = detectDefaultBranch(dir)
 	}
-	if !strings.HasPrefix(cfg.AgentMention, "@") {
+	if cfg.AgentMention != "" && !strings.HasPrefix(cfg.AgentMention, "@") {
 		cfg.AgentMention = "@" + cfg.AgentMention
 	}
 
@@ -252,6 +266,12 @@ func isRole(r string) bool {
 //     workflow mechanics can't wipe curated instructions, direction, or queue.
 func scaffold(dir string, cfg config, roles []string, crons map[string]string, force bool) error {
 	for _, role := range roles {
+		if cfg.Dispatch == "copilot" {
+			if err := renderTo(dir, "templates/copilot.yml.tmpl", filepath.Join(wfDir, "loop-builder.yml"), cfg, force); err != nil {
+				return err
+			}
+			continue
+		}
 		switch role {
 		case "triage":
 			if err := renderTo(dir, "templates/loop-triage.yml.tmpl", filepath.Join(wfDir, "loop-triage.yml"), cfg, force); err != nil {
@@ -341,7 +361,17 @@ func verifyState(dir string) (warnings, missing []string) {
 
 	// Every dispatch/triage role workflow needs its prompt file. (release has none.)
 	for _, role := range present {
+		workflow, _ := os.ReadFile(filepath.Join(dir, wfDir, "loop-"+role+".yml"))
+		if len(workflow) == 0 {
+			workflow, _ = os.ReadFile(filepath.Join(dir, wfDir, "loop-"+role+".yaml"))
+		}
+		if strings.Contains(string(workflow), "gh issue comment") || strings.Contains(string(workflow), "schedule:") {
+			warnings = append(warnings, "review existing loop-"+role+" workflow: it may dispatch or release on a schedule")
+		}
 		if role == "release" {
+			continue
+		}
+		if strings.Contains(string(workflow), "copilot-swe-agent[bot]") {
 			continue
 		}
 		prompt := filepath.Join(promptDir, role+".md")
@@ -394,9 +424,10 @@ func runVerify(c *cli.Context) error {
 	fmt.Printf("  OK       loop is wired: %s\n", strings.Join(presentLoopWorkflows(dir), ", "))
 	fmt.Println()
 	fmt.Println("Reminders the CLI can't check:")
-	fmt.Println("  • The token secret must be set in the repo (Settings → Secrets).")
-	fmt.Println("  • Branch protection must require the CI checks with 0 approvals,")
-	fmt.Println("    so the builder's auto-merge can land PRs on green CI.")
+	fmt.Println("  • Check the user token secret, Copilot access and repository permissions on GitHub.")
+	fmt.Println("  • Require CI checks and appropriate human review in branch protection.")
+	fmt.Println("  • Confirm assignment starts a Copilot session and produces a linked PR.")
+	fmt.Println("  • Review any existing prompts and old workflows after migration.")
 	if len(warnings) > 0 {
 		return fmt.Errorf("%d warning(s) — see above", len(warnings))
 	}
@@ -475,6 +506,17 @@ func detectDefaultBranch(dir string) string {
 }
 
 func printNextSteps(cfg config, roles []string) {
+	if cfg.Dispatch == "copilot" {
+		fmt.Printf(`
+Loop scaffolded. Next steps:
+  1. Set the %s repository secret to a user token authorized to assign Copilot.
+  2. Enable Copilot coding agent and require CI and human review on %q.
+  3. Add a scoped issue to .github/loop/PRIORITIES.md, then run Loop: Builder
+     from Actions with its issue number. Confirm the assignment and linked PR.
+  4. Run micro loop verify; review old workflows and prompts when migrating.
+`, cfg.TokenSecret, cfg.DefaultBranch)
+		return
+	}
 	fmt.Printf(`
 Loop scaffolded (%s). Next steps (the CLI can't do these for you):
 
@@ -486,9 +528,8 @@ Loop scaffolded (%s). Next steps (the CLI can't do these for you):
      requests + issues write) for an account the agent (%s) responds to.
      The workflows no-op until this secret exists.
 
-  3. Ensure a CI workflow named %q exists and that branch protection on %q
-     requires its checks with 0 approving reviews — that green-CI gate is
-     what lets the builder auto-merge safely.
+  3. Ensure a CI workflow named %q exists and branch protection on %q
+     requires its checks and appropriate human review.
 
   4. Commit these files, then trigger a run from the Actions tab.
 

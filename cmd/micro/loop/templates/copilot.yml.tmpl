@@ -1,0 +1,51 @@
+name: "Loop: Builder"
+
+# A maintainer selects one scoped, open issue; this workflow never creates work.
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Open issue number to assign to Copilot"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: loop-copilot-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assign issue to Copilot
+        env:
+          GH_TOKEN: ${{ secrets.<< .TokenSecret >> }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          set -eu
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Missing << .TokenSecret >> user token." >&2
+            exit 1
+          fi
+          case "$ISSUE" in
+            ''|*[!0-9]*|0) echo "Provide a positive issue number." >&2; exit 1 ;;
+          esac
+          endpoint="repos/$REPO/issues/$ISSUE"
+          issue=$(gh api "$endpoint")
+          if ! echo "$issue" | jq -e '.state == "open" and (.pull_request == null)' >/dev/null; then
+            echo "Issue must be open and must not be a pull request." >&2
+            exit 1
+          fi
+          if echo "$issue" | jq -e '[.assignees[] | select(.type == "Bot" and (.login == "Copilot" or .login == "copilot-swe-agent[bot]" or .login == "copilot-swe-agent"))] | length > 0' >/dev/null; then
+            echo "Copilot is already assigned; inspect the existing session or PR before retrying."
+            exit 0
+          fi
+          result=$(gh api --method POST "$endpoint/assignees" -f 'assignees[]=copilot-swe-agent[bot]')
+          if ! echo "$result" | jq -e '[.assignees[] | select(.type == "Bot" and (.login == "Copilot" or .login == "copilot-swe-agent[bot]" or .login == "copilot-swe-agent"))] | length > 0' >/dev/null; then
+            echo "GitHub did not assign Copilot; check token permissions and agent availability." >&2
+            exit 1
+          fi
+          echo "Assigned issue #$ISSUE. Confirm Copilot starts and opens a linked PR."

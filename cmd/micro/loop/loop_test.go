@@ -2,6 +2,7 @@ package loop
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,9 +63,93 @@ func TestBaseBranchSubstitutedIntoPrompts(t *testing.T) {
 	// The base branch appears in the PR-opening instructions of these prompts.
 	for _, p := range []string{"planner", "builder", "coherence", "security"} {
 		s := mustRender(t, "templates/prompts/"+p+".md.tmpl", testCfg)
-		if !strings.Contains(s, "--base main") {
+		if !strings.Contains(s, "`main`") {
 			t.Errorf("%s prompt missing substituted base branch", p)
 		}
+	}
+}
+
+func TestCopilotDispatch(t *testing.T) {
+	cfg := testCfg
+	cfg.Dispatch = "copilot"
+	workflow := mustRender(t, "templates/copilot.yml.tmpl", cfg)
+	for _, forbidden := range []string{"schedule:", "gh issue comment", "@codex", "github.token"} {
+		if strings.Contains(workflow, forbidden) {
+			t.Fatalf("unexpected %q in Copilot workflow", forbidden)
+		}
+	}
+	parts := strings.SplitN(workflow, "        run: |\n", 2)
+	if len(parts) != 2 {
+		t.Fatal("missing dispatch script")
+	}
+	var script strings.Builder
+	for _, line := range strings.Split(parts[1], "\n") {
+		script.WriteString(strings.TrimPrefix(line, "          ") + "\n")
+	}
+	for _, tc := range []struct {
+		name, number, token, issue, result string
+		ok, post                           bool
+	}{
+		{"assigned", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[{"login":"Copilot","type":"Bot"}]}`, true, true},
+		{"legacy identity", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[{"login":"copilot-swe-agent[bot]","type":"Bot"}]}`, true, true},
+		{"already assigned", "42", "token", `{"state":"open","assignees":[{"login":"Copilot","type":"Bot"}]}`, "", true, false},
+		{"user is not bot", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[{"login":"Copilot","type":"User"}]}`, false, true},
+		{"silently ignored", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[]}`, false, true},
+		{"closed", "42", "token", `{"state":"closed","assignees":[]}`, "", false, false},
+		{"pull request", "42", "token", `{"state":"open","pull_request":{},"assignees":[]}`, "", false, false},
+		{"invalid number", "42;echo", "token", "", "", false, false},
+		{"missing token", "42", "", "", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			log := filepath.Join(dir, "calls")
+			gh := filepath.Join(dir, "gh")
+			mustWrite(t, gh, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CALLS\"\ncase \"$*\" in *'--method POST'*) printf '%s' \"$RESULT\" ;; *) printf '%s' \"$ISSUE_JSON\" ;; esac\n")
+			if err := os.Chmod(gh, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("sh", "-c", script.String())
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "GH_TOKEN="+tc.token, "REPO=owner/repo", "ISSUE="+tc.number, "ISSUE_JSON="+tc.issue, "RESULT="+tc.result, "CALLS="+log)
+			output, err := cmd.CombinedOutput()
+			if (err == nil) != tc.ok {
+				t.Fatalf("unexpected result: %v: %s", err, output)
+			}
+			calls, _ := os.ReadFile(log)
+			if strings.Contains(string(calls), "--method POST") != tc.post {
+				t.Fatalf("unexpected API calls: %s", calls)
+			}
+			if tc.post && !strings.Contains(string(calls), "assignees[]=copilot-swe-agent[bot]") {
+				t.Fatalf("wrong assignee: %s", calls)
+			}
+		})
+	}
+}
+
+func TestScaffoldCopilot(t *testing.T) {
+	dir := t.TempDir()
+	cfg := testCfg
+	cfg.Dispatch = "copilot"
+	if err := scaffold(dir, cfg, []string{"builder"}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	_, missing := verifyState(dir)
+	if len(missing) != 0 {
+		t.Fatalf("unexpected missing files: %v", missing)
+	}
+}
+
+func TestVerifyWarnsAboutOldScheduledWorkflows(t *testing.T) {
+	dir := t.TempDir()
+	cfg := testCfg
+	cfg.Dispatch = "copilot"
+	if err := scaffold(dir, cfg, []string{"builder"}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(dir, wfDir, "ci.yml"), "name: CI\n")
+	mustWrite(t, filepath.Join(dir, wfDir, "loop-release.yml"), "on:\n  schedule:\n")
+	warnings, _ := verifyState(dir)
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "loop-release") {
+		t.Fatalf("expected release warning, got %v", warnings)
 	}
 }
 
