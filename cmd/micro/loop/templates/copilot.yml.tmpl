@@ -39,12 +39,12 @@ jobs:
             echo "Issue must be open and must not be a pull request." >&2
             exit 1
           fi
-          if echo "$issue" | jq -e '[.assignees[].login] | index("copilot-swe-agent[bot]") != null' >/dev/null; then
+          if echo "$issue" | jq -e '[.assignees[] | select(.type == "Bot" and (.login == "Copilot" or .login == "copilot-swe-agent[bot]" or .login == "copilot-swe-agent"))] | length > 0' >/dev/null; then
             echo "Copilot is already assigned; inspect the existing session or PR before retrying."
             exit 0
           fi
           result=$(gh api --method POST "$endpoint/assignees" -f 'assignees[]=copilot-swe-agent[bot]')
-          if ! echo "$result" | jq -e '[.assignees[].login] | index("copilot-swe-agent[bot]") != null' >/dev/null; then
+          if ! echo "$result" | jq -e '[.assignees[] | select(.type == "Bot" and (.login == "Copilot" or .login == "copilot-swe-agent[bot]" or .login == "copilot-swe-agent"))] | length > 0' >/dev/null; then
             echo "GitHub did not assign Copilot; check token permissions and agent availability." >&2
             exit 1
           fi

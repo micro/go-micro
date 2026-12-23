@@ -90,8 +90,10 @@ func TestCopilotDispatch(t *testing.T) {
 		name, number, token, issue, result string
 		ok, post                           bool
 	}{
-		{"assigned", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[{"login":"copilot-swe-agent[bot]"}]}`, true, true},
-		{"already assigned", "42", "token", `{"state":"open","assignees":[{"login":"copilot-swe-agent[bot]"}]}`, "", true, false},
+		{"assigned", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[{"login":"Copilot","type":"Bot"}]}`, true, true},
+		{"legacy identity", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[{"login":"copilot-swe-agent[bot]","type":"Bot"}]}`, true, true},
+		{"already assigned", "42", "token", `{"state":"open","assignees":[{"login":"Copilot","type":"Bot"}]}`, "", true, false},
+		{"user is not bot", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[{"login":"Copilot","type":"User"}]}`, false, true},
 		{"silently ignored", "42", "token", `{"state":"open","assignees":[]}`, `{"assignees":[]}`, false, true},
 		{"closed", "42", "token", `{"state":"closed","assignees":[]}`, "", false, false},
 		{"pull request", "42", "token", `{"state":"open","pull_request":{},"assignees":[]}`, "", false, false},
@@ -133,6 +135,21 @@ func TestScaffoldCopilot(t *testing.T) {
 	_, missing := verifyState(dir)
 	if len(missing) != 0 {
 		t.Fatalf("unexpected missing files: %v", missing)
+	}
+}
+
+func TestVerifyWarnsAboutOldScheduledWorkflows(t *testing.T) {
+	dir := t.TempDir()
+	cfg := testCfg
+	cfg.Dispatch = "copilot"
+	if err := scaffold(dir, cfg, []string{"builder"}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(dir, wfDir, "ci.yml"), "name: CI\n")
+	mustWrite(t, filepath.Join(dir, wfDir, "loop-release.yml"), "on:\n  schedule:\n")
+	warnings, _ := verifyState(dir)
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "loop-release") {
+		t.Fatalf("expected release warning, got %v", warnings)
 	}
 }
 
