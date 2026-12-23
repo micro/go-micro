@@ -1,8 +1,8 @@
 # Priorities
 
 A single ranked queue, highest-value first. Each item links a scoped issue the
-loop can build and CI can verify. The **planner** keeps this current; the
-**builder** takes the top item whose issue is still open.
+maintainers approve for implementation and CI can verify. Select one open item
+at a time and check for existing work before dispatching it.
 
 <!--
 Seed this with a few real items to give the loop a running start, e.g.:
@@ -11,6 +11,5 @@ Seed this with a few real items to give the loop a running start, e.g.:
 2. Document the config file format — #124
 3. Fix flaky timeout in the cache tests — #125
 
-The planner will re-rank, drop completed items, and file issues for new gaps.
-Reorder or edit this file at any time to redirect the loop.
+Maintainers re-rank the queue and remove completed items.
 -->
