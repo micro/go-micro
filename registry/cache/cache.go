@@ -261,6 +261,14 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 			// Keep the cache independent of both backend objects and the
 			// singleflight result, which callers may still be copying.
 			c.set(service, util.Copy(snapshot))
+			// Start a watcher only once there is a cache entry to update.
+			// Cold backend errors must not create per-service watcher loops.
+			if c.opts.TTL > 0 && !c.watched[service] && !c.quit() {
+				c.watched[service] = true
+				if !c.watchedRunning[service] {
+					go c.run(service)
+				}
+			}
 			c.Unlock()
 			return snapshot, nil
 		})
@@ -281,26 +289,6 @@ func (c *cache) get(service string) ([]*registry.Service, error) {
 
 		// Each caller owns its result, including callers sharing a flight.
 		return util.Copy(services), nil
-	}
-
-	// watch service if not watched
-	c.RLock()
-	_, ok := c.watched[service]
-	c.RUnlock()
-
-	// check if its being watched
-	if c.opts.TTL > 0 && !ok {
-		c.Lock()
-
-		// set to watched
-		c.watched[service] = true
-
-		// only kick it off if not running
-		if !c.watchedRunning[service] {
-			go c.run(service)
-		}
-
-		c.Unlock()
 	}
 
 	// get and return services
