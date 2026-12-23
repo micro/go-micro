@@ -10,10 +10,10 @@ tools, so you can use the same operations from code and conversation.
 
 ## New → Run → Chat
 
-Install the released CLI v6.18.0 with Go 1.26 or newer:
+Install the released CLI v6.19.0 with Go 1.26 or newer:
 
 ```sh
-go install go-micro.dev/v6/cmd/micro@v6.18.0
+go install go-micro.dev/v6/cmd/micro@v6.19.0
 export PATH="$(go env GOPATH)/bin:$PATH"
 micro --version
 ```
@@ -73,6 +73,9 @@ used the checksum-verified Linux/amd64 v6.18.0 archive, a downloaded v6.18.0
 module without a local replacement, NATS discovery, real RPC and scripted-model
 chat. It also verified shutdown and contextual follow-up for a custom agent.
 A live model provider and native multicast discovery were not verified by this run.
+The [v6.19.0 published-release check](https://github.com/micro/go-micro/actions/runs/51286953997)
+compiled the agent scaffold against the public module; it did not repeat the
+service-backed chat walkthrough.
 
 `micro new --agent` uses the default Go handler template. It does not need a model
 key to scaffold the project. `--prompt` is a separate, optional code-generation

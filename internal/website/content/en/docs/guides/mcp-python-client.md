@@ -6,8 +6,10 @@ description: "Call a Go Micro service through the official MCP Python SDK, witho
 Before connecting an agent, check that an MCP client can discover and call
 your service. This separates service and gateway problems from model behavior.
 
-This guide uses the published Go Micro CLI v6.18.0 and the official MCP Python
-SDK 1.30.0. No model or model credentials are required.
+Use the released CLI from the service quickstart and the official MCP Python
+SDK 1.30.0. No model or model credentials are required. The exact SDK
+walkthrough was verified with v6.18.0, as documented below; it has not yet
+been repeated against v6.19.0.
 
 ## Run a service
 

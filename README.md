@@ -36,11 +36,33 @@ With a [model provider](https://go-micro.dev/docs/guides/chat-with-services.html
 micro chat
 ```
 
-Start in a clean Git working tree. Ask the agent to identify an existing
-test, make one small change to the behavior it covers, and run that test.
-Review each proposed write or command before approving it. Check the result
-with `git diff` and rerun the test yourself. Model responses vary; the test,
-not the agent's reply, establishes success.
+For a reproducible first task, use a disposable checkout of this repository:
+
+```sh
+git clone --branch v6.19.0 https://github.com/micro/go-micro.git
+cd go-micro
+micro chat
+```
+
+Ask the agent:
+
+> Make an empty name return Hello stranger. Keep Hello Alice working, add
+> an empty-name RPC assertion to TestGreeterRPC in examples/hello-world,
+> and run go test -count=1 ./examples/hello-world.
+
+Review each proposed write or command before approving it. After chat,
+verify the result yourself:
+
+```sh
+git diff
+go test -count=1 ./examples/hello-world
+```
+
+The diff should be confined to the greeting handler and its test. Model
+responses vary; the test and the diff, not the agent's reply, establish success.
+The [released CLI terminal fixture](https://github.com/micro/go-micro/actions/runs/51296353142)
+exercises real writes, commands, approvals and session recovery with scripted
+model responses; it is not evidence of live-model coding quality.
 
 ### Build a service without a model
 
