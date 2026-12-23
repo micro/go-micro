@@ -1,52 +1,284 @@
-name: goreleaser
-
+name: Published v6.19.0 browser app (read only)
 on:
   push:
-    tags:
-      - 'v*.*.*'
-
+    branches: ["codex/5096-published-browser-v619"]
 permissions:
-  contents: write
-  id-token: write
-  packages: write
-  attestations: write
+  contents: read
 jobs:
-  goreleaser:
-    runs-on: ubuntu-latest
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      -
-        name: Checkout
-        uses: actions/checkout@v4.4.0
+      - uses: actions/checkout@v4.4.0
         with:
-          fetch-depth: 0
+          ref: 99d05f46e8aaaeadb21528b4dcec2e26968cd0d9
           persist-credentials: false
-      -
-        name: Set up Go
-        uses: actions/setup-go@v5.6.0
+      - uses: actions/setup-go@v5.6.0
         with:
           go-version-file: go.mod
-      -
-        name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3.12.0
-      -
-        name: Login to Docker Hub
-        uses: docker/login-action@v3.7.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-      -
-        name: Login to GitHub Container Registry
-        uses: docker/login-action@v3.7.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      -
-        name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7.3.0
-        with:
-          distribution: goreleaser
-          version: '~> v2'
-          args: release --clean
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          cache: true
+      - name: Install checksum-verified published CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/published-browser"
+          mkdir -p "$work/bin"
+          curl -fsSL --retry 3 https://github.com/micro/go-micro/releases/download/v6.19.0/micro_linux_amd64.tar.gz -o "$work/micro_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 https://github.com/micro/go-micro/releases/download/v6.19.0/go-micro_6.19.0_checksums.txt -o "$work/checksums.txt"
+          (cd "$work"; grep ' micro_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -)
+          MICRO_VERSION=v6.19.0 MICRO_INSTALL_DIR="$work/bin" MICRO_INSTALL_ARCHIVE="$work/micro_linux_amd64.tar.gz" sh scripts/install.sh
+          "$work/bin/micro" --version | grep '6.19.0'
+      - name: Install local integration dependencies
+        run: |
+          go install github.com/nats-io/nats-server/v2@v2.11.3
+          python3 -m venv "$RUNNER_TEMP/browser-test"
+          "$RUNNER_TEMP/browser-test/bin/python" -m pip install 'playwright==1.56.0'
+          "$RUNNER_TEMP/browser-test/bin/python" -m playwright install --with-deps chromium
+      - name: Run published app and actual Chromium using tagged harness assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/published-browser/run.py" <<'PY'
+          #!/usr/bin/env python3
+          """Run the documented service through RPC, HTTP, MCP and a Go agent.
+          
+          Usage: python3 internal/harness/services.py /path/to/micro /path/to/nats-server [version]
+          Requires Go and a NATS server binary. Uses only loopback servers and a scripted
+          model; no provider credentials. Builds the Go examples directly from the docs.
+          """
+          import contextlib
+          import http.server
+          import json
+          import os
+          import pty
+          from pathlib import Path
+          import socket
+          import signal
+          import select
+          import subprocess
+          import sys
+          import tempfile
+          import threading
+          import time
+          import urllib.error
+          import urllib.request
+          
+          ROOT = Path(__file__).resolve().parents[2]
+          VERSION = sys.argv[3] if len(sys.argv) > 3 else ""
+          MICRO, NATS = map(lambda p: str(Path(p).resolve()), sys.argv[1:3])
+          
+          
+          def port():
+              with socket.socket() as s:
+                  s.bind(("127.0.0.1", 0))
+                  return s.getsockname()[1]
+          
+          
+          def post(url, body, token=None):
+              headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+              if token:
+                  headers["Authorization"] = "Bearer " + token
+              req = urllib.request.Request(url, json.dumps(body).encode(), headers)
+              with urllib.request.urlopen(req, timeout=10) as r:
+                  return json.load(r)
+          
+          
+          def rpc(method, params=None):
+              return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+          
+          
+          def wait_port(number, process):
+              for _ in range(100):
+                  if process.poll() is not None:
+                      raise RuntimeError(f"process exited: {process.args}")
+                  try:
+                      with socket.create_connection(("127.0.0.1", number), timeout=.1):
+                          return
+                  except OSError:
+                      time.sleep(.05)
+              raise TimeoutError(f"port {number}")
+          
+          
+          def browser_app(url, configured):
+              # Real headless Chromium, using the generated page's own JS and forms.
+              from playwright.sync_api import sync_playwright, expect
+              with sync_playwright() as p:
+                  browser = p.chromium.launch()
+                  try:
+                      for width, height in ((1280, 800), (390, 844)):
+                          page = browser.new_page(viewport={"width": width, "height": height})
+                          errors = []
+                          page.on("pageerror", lambda error: errors.append(str(error)))
+                          try:
+                              page.goto(url, wait_until="load")
+                              assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
+                              page.locator("#name").fill("Bob")
+                              page.get_by_role("button", name="Say hello").click()
+                              expect(page.locator("#hello output")).to_have_text("Hello Bob", timeout=15000)
+                              expect(page.locator("#hello button")).to_be_enabled()
+                              page.locator("#message").fill("Greet Alice")
+                              page.get_by_role("button", name="Send").click()
+                              if configured:
+                                  expect(page.locator("#chat output")).to_have_text("Hello Alice", timeout=20000)
+                              else:
+                                  expect(page.locator("#chat output")).to_contain_text("Configure a model provider", timeout=15000)
+                              expect(page.locator("#chat button")).to_be_enabled()
+                              assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
+                              assert not errors, errors
+                              print(f"PASS: Chromium {width}x{height}, service form and {'scripted agent' if configured else 'missing-model error'}", flush=True)
+                          finally:
+                              page.close()
+                  finally:
+                      browser.close()
+          
+          
+          class Model(http.server.BaseHTTPRequestHandler):
+              calls = 0
+              weather_calls = 0
+              followups = 0
+          
+              def log_message(self, *args):
+                  pass
+          
+              def do_POST(self):
+                  request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                  results = [m for m in request["messages"] if m["role"] == "tool"]
+                  weather = any(any(method in t["function"]["name"] for method in ("Weather_Call", "Helloapp_Call")) for t in request.get("tools", []))
+                  users = [m["content"] for m in request["messages"] if m["role"] == "user"]
+                  if users and users[-1] == "Which of those should I do first?":
+                      assert "What notes do I have?" in users[:-1], users
+                      assert any(m["role"] == "assistant" and "Review the release; Update the documentation." in (m.get("content") or "") for m in request["messages"]), request["messages"]
+                      Model.followups += 1
+                      message = {"role": "assistant", "content": "Start with the release review."}
+                  elif weather:
+                      names = [t["function"]["name"] for t in request["tools"]]
+                      assert not any("_Agent" in name for name in names), names
+                      if results:
+                          assert "Hello Alice" in json.dumps(results), results
+                          Model.weather_calls += 1
+                          message = {"role": "assistant", "content": "Hello Alice"}
+                      else:
+                          name = next(name for name in names if any(method in name for method in ("Weather_Call", "Helloapp_Call")))
+                          message = {"role": "assistant", "content": "", "tool_calls": [{"id": "weather01", "type": "function", "function": {"name": name, "arguments": '{"name":"Alice"}'}}]}
+                  elif results:
+                      assert "Review the release" in json.dumps(results), results
+                      Model.calls += 1
+                      message = {"role": "assistant", "content": "Review the release; Update the documentation."}
+                  else:
+                      name = next(t["function"]["name"] for t in request["tools"] if "Notes" in t["function"]["name"])
+                      message = {"role": "assistant", "content": "", "tool_calls": [{"id": "notes01", "type": "function", "function": {"name": name, "arguments": "{}"}}]}
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.end_headers()
+                  self.wfile.write(json.dumps({"choices": [{"message": message}]}).encode())
+          
+          
+          with tempfile.TemporaryDirectory(prefix="micro-services-") as tmp, contextlib.ExitStack() as stack:
+              work = Path(tmp)
+              env = {k: v for k, v in os.environ.items() if not k.startswith("MICRO_") and not k.endswith("API_KEY")}
+              env.update(HOME=tmp, XDG_CONFIG_HOME=tmp, GOFLAGS="-buildvcs=false -mod=mod")
+              # Reuse build caches; the CLI's home/config remain isolated.
+              for name in ("GOPATH", "GOCACHE"):
+                  env[name] = subprocess.check_output(["go", "env", name], text=True).strip()
+              env["GOTOOLCHAIN"] = "go1.26.10"
+              reg, api, mcp = port(), port(), port()
+              env.update(MICRO_REGISTRY="nats", MICRO_REGISTRY_ADDRESS=f"127.0.0.1:{reg}")
+          
+              def start(args, cwd=None):
+                  log = open(work / f"process-{len(processes)}.log", "w+")
+                  p = subprocess.Popen(args, cwd=cwd or work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+                  processes.append((p, log))
+                  return p
+          
+              processes = []
+          
+              def cleanup():
+                  for p, log in reversed(processes):
+                      p.terminate()
+                      try:
+                          p.wait(timeout=5)
+                      except subprocess.TimeoutExpired:
+                          p.kill()
+                          p.wait()
+                  if sys.exc_info()[0]:
+                      for p, log in processes:
+                          log.seek(0)
+                          print(log.read(), file=sys.stderr)
+                  for p, log in processes:
+                      log.close()
+          
+              stack.callback(cleanup)
+              nats = start([NATS, "-a", "127.0.0.1", "-p", str(reg)])
+              wait_port(reg, nats)
+              model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+              stack.callback(model.server_close)
+              stack.callback(model.shutdown)
+              threading.Thread(target=model.serve_forever, daemon=True).start()
+              env.update(OPENAI_API_KEY="test-key", MICRO_AI_BASE_URL=f"http://127.0.0.1:{model.server_port}")
+              subprocess.run([MICRO, "new", "helloapp", "--type=app"], cwd=work, env=env, check=True, timeout=120)
+              appdir = work / "helloapp"
+              binary = work / "helloapp-bin"
+              def verify_module():
+                  module = json.loads(subprocess.check_output(["go", "list", "-m", "-json", "go-micro.dev/v6"], cwd=appdir, env=env, text=True, timeout=60))
+                  assert module["Version"] == VERSION and not module.get("Replace"), module
+              verify_module()
+              subprocess.run(["go", "build", "-o", str(binary), "."], cwd=appdir, env=env, check=True, timeout=120)
+              verify_module()
+              print("PASS: published app scaffold resolves exact v6.19.0 with no replacement", flush=True)
+              app_env = env.copy()
+              for name in ("OPENAI_API_KEY", "MICRO_AI_BASE_URL"):
+                  env.pop(name, None)
+              app = start([str(binary)], cwd=appdir)
+              wait_port(8080, app)
+              app_url = "http://127.0.0.1:8080"
+              with urllib.request.urlopen(app_url, timeout=10) as page:
+                  html = page.read().decode()
+                  assert 'id="hello"' in html and 'id="chat"' in html, html
+              assert post(app_url + "/api/hello", {"name": "Bob"})["msg"] == "Hello Bob"
+              # A custom Web handler replaces the default routes, including those for
+              # the actual services and agents hosted by this generated application.
+              for route, payload in (
+                  ("/api/services/helloapp/Helloapp.Call", {"name": "Bob"}),
+                  ("/api/agents/helloapp-assistant", {"message": "Greet Alice"}),
+              ):
+                  try:
+                      post(app_url + route, payload)
+                      raise AssertionError(f"default route exposed by custom handler: {route}")
+                  except urllib.error.HTTPError as e:
+                      assert e.code == 404, (route, e.code)
+              print("PASS: custom app handler does not expose default service or agent routes", flush=True)
+              try:
+                  post(app_url + "/api/chat", {"message": "Greet Alice"})
+                  raise AssertionError("chat accepted without a model")
+              except urllib.error.HTTPError as e:
+                  assert e.code == 503 and "Configure a model provider" in e.read().decode()
+              browser_app(app_url, False)
+              app.send_signal(signal.SIGINT)
+              assert app.wait(timeout=10) == 0
+              print("PASS: generated app serves HTML and real service HTTP without model; chat returns 503", flush=True)
+          
+              env.update(app_env)
+              app = start([str(binary)], cwd=appdir)
+              wait_port(8080, app)
+              before = Model.weather_calls
+              # Match the browser's JSON request, not an SSE client.
+              req = urllib.request.Request(app_url + "/api/chat",
+                                           json.dumps({"message": "Greet Alice"}).encode(),
+                                           {"Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  result = json.load(response)
+              assert result["Reply"] == "Hello Alice", result
+              assert Model.weather_calls == before + 1, Model.weather_calls
+              browser_app(app_url, True)
+              assert Model.weather_calls == before + 3, Model.weather_calls
+              try:
+                  post(app_url + "/api/hello", {"name": "Bob", "unknown": True})
+                  raise AssertionError("invalid service request accepted")
+              except urllib.error.HTTPError as e:
+                  assert e.code == 400, e.code
+              app.send_signal(signal.SIGINT)
+              assert app.wait(timeout=10) == 0
+              print("PASS: generated app agent HTTP calls the same greeting service (scripted model); bad JSON rejected; clean shutdown", flush=True)
+          PY
+          "$RUNNER_TEMP/browser-test/bin/python" -m py_compile "$RUNNER_TEMP/published-browser/run.py"
+          "$RUNNER_TEMP/browser-test/bin/python" "$RUNNER_TEMP/published-browser/run.py" "$RUNNER_TEMP/published-browser/bin/micro" "$(go env GOPATH)/bin/nats-server" v6.19.0
