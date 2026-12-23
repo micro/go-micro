@@ -7,7 +7,7 @@ call services from agents.
 
 ## Quick Start
 
-For a first service using the published v6.18.0 CLI and module, follow the
+For a first service using the published v6.19.0 CLI and module, follow the
 [Getting started guide](https://go-micro.dev/docs/quickstart.html). It needs no
 model credentials. The repository examples below use the source checkout;
 follow each example's README for its working directory and dependencies.
@@ -15,7 +15,7 @@ See the [examples wayfinding index](./INDEX.md) for a path by goal.
 
 ## Apps
 
-[`app`](./app/) runs a task service, a session-aware agent and a browser UI in one executable, with a scripted no-key demo mode. The app package and this example are current-source previews, not in v6.18.0.
+[`app`](./app/) runs a task service, a session-aware agent and a browser UI in one executable, with a scripted no-key demo mode. The app package and this example are available in v6.19.0; check out that tag to run the released example.
 
 ## Recommended first-agent path
 

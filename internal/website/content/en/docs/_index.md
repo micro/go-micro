@@ -26,6 +26,6 @@ For extending your application:
 
 - [Services](services.md): expose and call application operations.
 - [Agents](agents.md): use services as tools through a model.
-- [Apps](apps.md): combine services, agents and a web interface (current-source preview, not in v6.18.0).
+- [Apps](apps.md): combine services, agents and a web interface.
 
 [Reference](reference.md) covers the individual packages and CLI.

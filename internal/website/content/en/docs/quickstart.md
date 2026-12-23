@@ -12,7 +12,7 @@ Build and run a Go service, then call it over RPC. No model or agent is needed.
 With [Go 1.26 or newer](https://go.dev/doc/install):
 
 ```sh
-go install go-micro.dev/v6/cmd/micro@v6.18.0
+go install go-micro.dev/v6/cmd/micro@v6.19.0
 export PATH="$(go env GOPATH)/bin:$PATH"
 micro --version
 ```
@@ -21,11 +21,11 @@ On Linux or macOS, you can alternatively install the published CLI archive
 for that version (Go is still needed to build projects):
 
 ```sh
-curl -fsSL https://go-micro.dev/install.sh | MICRO_VERSION=v6.18.0 sh
+curl -fsSL https://go-micro.dev/install.sh | MICRO_VERSION=v6.19.0 sh
 ```
 
 Follow the installer's PATH instructions if needed. The following examples
-target v6.18.0. Ensure `MICRO_NEW_GO_MICRO_REPLACE` is unset when using the
+target v6.19.0. Ensure `MICRO_NEW_GO_MICRO_REPLACE` is unset when using the
 released CLI; local replacements are for source development only.
 
 ## Generate and run a service
@@ -47,6 +47,12 @@ micro call hello Hello.Call '{"name":"Alice"}'
 The generated handler returns a greeting containing `Hello Alice`. No model
 credentials or protobuf compiler are required. Stop the service with Ctrl-C
 when finished.
+
+**Verification:** the [23 December 2026 published-release check](https://github.com/micro/go-micro/actions/runs/51286953997)
+installed checksum-verified v6.19.0 binaries on Linux, macOS and Windows,
+compiled generated projects against the public v6.19.0 module without
+replacements, and verified this service call and graceful shutdown on Linux.
+It did not exercise live models or service runtime on macOS and Windows.
 
 Discovery uses multicast DNS by default. If the call reports that `hello`
 is not found even though the service is running, check local network access.
@@ -74,7 +80,7 @@ Alternatively, create a separate project from the parent directory:
 mkdir my-app
 cd my-app
 go mod init example.com/my-app
-go get go-micro.dev/v6@v6.18.0
+go get go-micro.dev/v6@v6.19.0
 ```
 
 Save this as `main.go`. Replace the handler body with your application's logic:
@@ -142,31 +148,17 @@ Your service is running and can be called by other applications. You can stop he
 - [Services](services.md): service calls, discovery, and protobuf contracts.
 - [Agents](agents.md): define your own agent in Go.
 
-## Preview project types from current source (not released)
+## Build a browser app
 
-The `--type` flag and app scaffold are not available in v6.18.0. To try them,
-build a separate CLI from the current Go Micro checkout. From its root:
-
-```sh
-export MICRO_NEW_GO_MICRO_REPLACE="$(pwd)"
-go build -o /tmp/micro-source ./cmd/micro
-```
-
-Change to a directory outside the checkout before generating projects. Use the
-source binary explicitly so it does not replace your released CLI:
+The v6.19.0 CLI includes the app scaffold. From a new parent directory:
 
 ```sh
-/tmp/micro-source new assistant --type agent
-/tmp/micro-source new myapp --type app
+micro new myapp --type app
+cd myapp
+micro run
 ```
 
-Use distinct project names if those directories already exist. Run
-`/tmp/micro-source run` inside either generated directory. For the agent,
-configure a model provider in the service terminal and use
-`/tmp/micro-source chat assistant` in another terminal. For the app, open
-http://127.0.0.1:8080; its service form does not need a model, but agent
-interactions do. Stop one project before running the other.
-
-The replacement environment variable makes generated projects use the checkout;
-these are source-development projects, not verification of a released module.
-Unset `MICRO_NEW_GO_MICRO_REPLACE` before returning to released scaffolding.
+Open http://127.0.0.1:8080. The service form does not need a model; agent
+interactions require a configured provider. Stop the app with Ctrl-C.
+The published-release check above compiled the app scaffold; it did not
+run its browser UI. See [Apps](apps.md) for composition and the tasks demo.

@@ -14,20 +14,20 @@ for the services and agents you include.
 
 ## Start with an app
 
-The `app` package and `--type app` scaffold are available on current source,
-not in the published v6.18.0 release. The app starter requires the source CLI. From a
-[Go Micro checkout](https://github.com/micro/go-micro):
+Install the v6.19.0 CLI following [Getting started](quickstart.md). From a
+new parent directory, with no local module replacement configured:
 
 ```sh
-go build -o micro ./cmd/micro
-export MICRO_NEW_GO_MICRO_REPLACE="$PWD"
-./micro new myapp --type app
+micro new myapp --type app
 cd myapp
-../micro run
+micro run
 ```
 
 Open **http://127.0.0.1:8080**. The service works without a model; configure a
 [model provider](guides/ai-provider-guide.md) to use the agent.
+The [published-release verification](https://github.com/micro/go-micro/actions/runs/51286953997)
+compiled this scaffold on Linux, macOS and Windows; browser runtime and live
+model use were not part of that check.
 
 ## Compose your application
 
@@ -63,7 +63,7 @@ registry and broker. Set `app.Web(handler)` to replace the default web routes an
 assets, or `app.Address(...)` to change the listen address. Custom routes can use
 `web.Call` and `web.Chat`.
 
-See the [complete tasks app](https://github.com/micro/go-micro/tree/master/examples/app)
+See the [complete tasks app](https://github.com/micro/go-micro/tree/v6.19.0/examples/app)
 for the service, agent, UI, authentication and user sessions. Add authentication
 and service permissions before exposing an application to other users.
 
