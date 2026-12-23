@@ -48,26 +48,16 @@ func (l *memoryLog) Read(opts ...log.ReadOption) ([]log.Record, error) {
 	}
 
 	var entries []*ring.Entry
-	// if Since options ha sbeen specified we honor it
+	// With a Since constraint we return at most *count* logs since the given
+	// timestamp, and nothing when no log is newer than it. Without one we
+	// return the last *count* logs.
 	if !options.Since.IsZero() {
 		entries = l.Since(options.Since)
-	}
-
-	// only if we specified valid count constraint
-	// do we end up doing some serious if-else kung-fu
-	// if since constraint has been provided
-	// we return *count* number of logs since the given timestamp;
-	// otherwise we return last count number of logs
-	if options.Count > 0 {
-		switch len(entries) > 0 {
-		case true:
-			// if we request fewer logs than what since constraint gives us
-			if options.Count < len(entries) {
-				entries = entries[0:options.Count]
-			}
-		default:
-			entries = l.Get(options.Count)
+		if options.Count > 0 && options.Count < len(entries) {
+			entries = entries[0:options.Count]
 		}
+	} else if options.Count > 0 {
+		entries = l.Get(options.Count)
 	}
 
 	records := make([]log.Record, 0, len(entries))
