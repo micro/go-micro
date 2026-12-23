@@ -7,7 +7,7 @@ permissions:
 jobs:
   chat:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4.4.0
         with:
@@ -43,3 +43,104 @@ jobs:
           Path(sys.argv[1]).write_text(script)
           PY
           python3 "$work/run.py" "$work/bin/micro"
+      - uses: actions/setup-go@v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Warm Go cache and verify existing RPC test
+        run: go test -count=1 ./examples/hello-world
+      - name: Verify a real repository edit through the released CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/published-chat"
+          python3 - "$work/repo_task.py" <<'PY'
+          # Adapt the tagged scripted terminal fixture for a real repository task.
+          # Keep the same PTY, model server and tool protocol. Do not modify tagged files until tool approvals.
+          import sys
+          from pathlib import Path
+          source = Path("internal/harness/chat/run.py").read_text()
+          main_path = "examples/hello-world/main.go"
+          test_path = "examples/hello-world/main_test.go"
+          main = Path(main_path).read_text()
+          test = Path(test_path).read_text()
+          old_main = '\trsp.Message = "Hello " + req.Name'
+          new_main = '\tname := req.Name\n\tif name == "" {\n\t\tname = "stranger"\n\t}\n\trsp.Message = "Hello " + name'
+          old_test = '\tif rsp.Message != "Hello Alice" {\n\t\tt.Fatalf("greeting = %q, want Hello Alice", rsp.Message)\n\t}'
+          new_test = old_test + '\n\tif err := cl.Call(ctx, cl.NewRequest("greeter", "Greeter.Hello", &Request{}), &rsp); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif rsp.Message != "Hello stranger" {\n\t\tt.Fatalf("empty greeting = %q, want Hello stranger", rsp.Message)\n\t}'
+          assert main.count(old_main) == test.count(old_test) == 1
+          steps = [
+              ("workspace_read", {"path": main_path}),
+              ("workspace_read", {"path": test_path}),
+              ("workspace_write", {"path": main_path, "content": main.replace(old_main, new_main)}),
+              ("workspace_write", {"path": test_path, "content": test.replace(old_test, new_test)}),
+              ("workspace_exec", {"command": "go test -count=1 ./examples/hello-world"}),
+          ]
+          prompt = "Make an empty name return Hello stranger. Keep Hello Alice working, add an empty-name RPC assertion to TestGreeterRPC, and run go test -count=1 ./examples/hello-world."
+          replacement = (
+              "            if prompt == " + repr(prompt) + ":\n"
+              "                steps = " + repr(steps) + "\n"
+              "                if len(results) < len(steps):\n"
+              "                    call = steps[len(results)]\n"
+              "                else:\n"
+              '                    assert "Greeter" in results[0] and "TestGreeterRPC" in results[1], results\n'
+              '                    assert "ok" in results[-1] and "go-micro.dev/v6/examples/hello-world" in results[-1], results\n'
+              '                    reply = "Updated and tested the greeter."\n'
+              '            elif prompt == "Update the greeting":'
+          )
+          marker = '            if prompt == "Update the greeting":'
+          assert source.count(marker) == 1
+          source = source.replace(marker, replacement)
+          prefix = source.split("server = http.server.ThreadingHTTPServer(", 1)[0]
+          tail = '''
+          server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+          threading.Thread(target=server.serve_forever, daemon=True).start()
+          endpoint = f"http://127.0.0.1:{server.server_port}"
+          project = Path.cwd()
+          assert not subprocess.check_output(["git", "status", "--porcelain"], text=True).strip()
+          with tempfile.TemporaryDirectory(prefix="micro-repo-profile-") as profile:
+              extra_env = {k: subprocess.check_output(["go", "env", k], text=True).strip() for k in ("GOPATH", "GOCACHE", "GOMODCACHE")}
+              t = Terminal(project, Path(profile), extra_env=extra_env)
+              try:
+                  t.expect("Choose a model provider")
+                  t.send("openai")
+                  t.expect("API key:")
+                  t.send("test-key")
+                  t.expect("micro >")
+                  t.send(f"/provider openai {endpoint}")
+                  t.expect("API key:")
+                  t.send("test-key")
+                  t.expect("Provider: openai")
+                  t.send("/model")
+                  t.expect("test-model")
+                  t.send("1")
+                  t.expect("Model: test-model")
+                  started = time.monotonic()
+                  t.send(PROMPT)
+                  t.expect("Approve workspace_write?", timeout=60)
+                  assert not subprocess.check_output(["git", "diff"], text=True)
+                  t.send("/approve")
+                  t.expect("Approve workspace_write?", timeout=60)
+                  t.send("/approve")
+                  t.expect("Approve workspace_exec?", timeout=60)
+                  t.send("/approve")
+                  t.expect("Updated and tested the greeter.", timeout=240)
+                  t.expect("micro >")
+                  elapsed = time.monotonic() - started
+                  assert set(subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines()) == {MAIN_PATH, TEST_PATH}
+                  assert Path(MAIN_PATH).read_text() == EXPECTED_MAIN
+                  assert Path(TEST_PATH).read_text() == EXPECTED_TEST
+                  subprocess.run(["go", "test", "-count=1", "./examples/hello-world"], check=True, timeout=180)
+                  subprocess.run(["git", "diff", "--check"], check=True)
+                  print(f"PASS actual repo task: exact two-file diff and independent RPC test; prompt to agent-verified edit {elapsed:.3f}s; 3 approvals; scripted model, warm Go cache", flush=True)
+                  t.exit()
+                  assert not ERRORS, ERRORS
+              finally:
+                  t.close()
+                  server.shutdown()
+          '''
+          header = "\n".join(f"{k} = {v!r}" for k,v in {"PROMPT":prompt,"MAIN_PATH":main_path,"TEST_PATH":test_path,"EXPECTED_MAIN":main.replace(old_main,new_main),"EXPECTED_TEST":test.replace(old_test,new_test)}.items())
+          Path(sys.argv[1]).write_text(prefix + "\n" + header + "\n" + tail)
+          
+          PY
+          python3 "$work/repo_task.py" "$work/bin/micro"
