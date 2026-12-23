@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 8d7111c98e5397354b707d139770bb008dc735f8
+          ref: 99d05f46e8aaaeadb21528b4dcec2e26968cd0d9
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5.6.0
@@ -25,7 +25,7 @@ jobs:
       - name: Create local-only candidate tag
         run: |
           set -eux
-          test "$(git rev-parse HEAD)" = "8d7111c98e5397354b707d139770bb008dc735f8"
+          test "$(git rev-parse HEAD)" = "99d05f46e8aaaeadb21528b4dcec2e26968cd0d9"
           test -z "$(git status --porcelain)"
           git tag v6.19.0
       - name: Build release archives without publishing
@@ -180,7 +180,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: 8d7111c98e5397354b707d139770bb008dc735f8
+          ref: 99d05f46e8aaaeadb21528b4dcec2e26968cd0d9
           fetch-depth: 1
           fetch-tags: false
           persist-credentials: false
@@ -188,8 +188,8 @@ jobs:
         shell: bash
         run: |
           set -eu
-          git fetch --no-tags --unshallow origin 8d7111c98e5397354b707d139770bb008dc735f8 refs/tags/v6.18.0:refs/tags/v6.18.0
-          test "$(git rev-parse HEAD)" = "8d7111c98e5397354b707d139770bb008dc735f8"
+          git fetch --no-tags --unshallow origin 99d05f46e8aaaeadb21528b4dcec2e26968cd0d9 refs/tags/v6.18.0:refs/tags/v6.18.0
+          test "$(git rev-parse HEAD)" = "99d05f46e8aaaeadb21528b4dcec2e26968cd0d9"
           test "$(git rev-parse --is-shallow-repository)" = false
           git merge-base --is-ancestor v6.18.0 HEAD
       - uses: actions/setup-go@v5.6.0
@@ -237,7 +237,7 @@ jobs:
           import zipfile
 
           root = pathlib.Path.cwd()
-          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "8d7111c98e5397354b707d139770bb008dc735f8"
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "99d05f46e8aaaeadb21528b4dcec2e26968cd0d9"
           archives = pathlib.Path(os.environ["ARCHIVE_DIR"])
           asset = archives / os.environ["ASSET"]
           checksums = list(archives.glob("*_checksums.txt"))
@@ -276,7 +276,7 @@ jobs:
               # Verify the source revision and the actual scaffold requirement separately.
               mods = [line.split()[2] for line in build.splitlines() if line.split()[:2] == ["mod", "go-micro.dev/v6"]]
               assert mods in (["v6.19.0"], ["v6.19.0+dirty"]), mods
-              assert "vcs.revision=8d7111c98e5397354b707d139770bb008dc735f8" in build, "candidate revision mismatch"
+              assert "vcs.revision=99d05f46e8aaaeadb21528b4dcec2e26968cd0d9" in build, "candidate revision mismatch"
               for args in (["new", "--help"], ["run", "--help"], ["call", "--help"]):
                   subprocess.run([str(exe), *args], env=env, check=True, timeout=30)
               print("PASS native archive installation and CLI execution (native-target release configuration):", platform.platform(), flush=True)
