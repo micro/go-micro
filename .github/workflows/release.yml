@@ -1,174 +1,18 @@
-name: Candidate archive diagnostic (no publication)
-
+name: Published v6.19.0 archive diagnostic (read only)
 on:
   push:
     branches: ["codex/5096-candidate-archive-probe-4e8d252"]
-
 permissions:
   contents: read
-
 jobs:
-  goreleaser:
-    name: One-off candidate archive verification (no publication)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4.4.0
-        with:
-          ref: 99d05f46e8aaaeadb21528b4dcec2e26968cd0d9
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@v5.6.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Create local-only candidate tag
-        run: |
-          set -eux
-          test "$(git rev-parse HEAD)" = "99d05f46e8aaaeadb21528b4dcec2e26968cd0d9"
-          test -z "$(git status --porcelain)"
-          git tag v6.19.0
-      - name: Build release archives without publishing
-        uses: goreleaser/goreleaser-action@v7.3.0
-        with:
-          distribution: goreleaser
-          version: 'v2.20.6'
-          args: release --clean --skip=publish
-      - name: Verify archive, install and exact module requirements
-        timeout-minutes: 20
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$PWD"
-          tmp=$(mktemp -d)
-          server_pid=""
-          cleanup() {
-            if [[ -n "$server_pid" ]]; then
-              kill -INT "$server_pid" 2>/dev/null || true
-              wait "$server_pid" 2>/dev/null || true
-            fi
-            if [[ -f "$tmp/server.log" ]]; then
-              tail -n 100 "$tmp/server.log"
-            fi
-            # Go extracts modules into read-only directories; restore owner write
-            # permissions before removing this isolated cache as a non-root runner.
-            if [[ -d "$tmp/modcache" ]]; then
-              chmod -R u+w "$tmp/modcache"
-            fi
-            rm -rf "$tmp"
-          }
-          trap cleanup EXIT
-          go version
-          uname -sm
-          ls -lh dist/*.{tar.gz,zip,txt}
-          (cd dist && sha256sum -c *_checksums.txt)
-          mkdir -p "$tmp/bin" "$tmp/project" "$tmp/probe" "$tmp/source" "$tmp/proxy/go-micro.dev/v6/@v"
-          MICRO_VERSION=v6.19.0 MICRO_INSTALL_DIR="$tmp/bin" MICRO_INSTALL_ARCHIVE="$root/dist/micro_linux_amd64.tar.gz" sh scripts/install.sh
-          "$tmp/bin/micro" --version
-          go version -m "$tmp/bin/micro"
-          # Supply the UNPUBLISHED candidate via a local module proxy fixture,
-          # from exactly the candidate commit. No replace directive or public tag.
-          git archive HEAD | tar -x -C "$tmp/source"
-          cat > "$tmp/proxy.go" <<'GO'
-          package main
-          import (
-              "os"
-              "golang.org/x/mod/module"
-              "golang.org/x/mod/zip"
-          )
-          func main() {
-              f, err := os.Create(os.Args[2])
-              if err != nil { panic(err) }
-              if err := zip.CreateFromDir(f, module.Version{Path:"go-micro.dev/v6", Version:"v6.19.0"}, os.Args[1]); err != nil { panic(err) }
-              if err := f.Close(); err != nil { panic(err) }
-          }
-          GO
-          proxy="$tmp/proxy/go-micro.dev/v6/@v"
-          go run "$tmp/proxy.go" "$tmp/source" "$proxy/v6.19.0.zip"
-          cp "$tmp/source/go.mod" "$proxy/v6.19.0.mod"
-          printf '{"Version":"v6.19.0","Time":"2026-12-19T00:00:00Z"}\n' > "$proxy/v6.19.0.info"
-          printf 'v6.19.0\n' > "$proxy/list"
-          export GOWORK=off
-          export GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)"
-          # Reusing the unpublished version across revisions must not reuse a cached module.
-          export GOMODCACHE="$tmp/modcache"
-          export GOPROXY="file://$tmp/proxy,https://proxy.golang.org" GONOSUMDB=go-micro.dev/v6
-          export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
-          unset MICRO_NEW_GO_MICRO_REPLACE MICRO_NEW_PROMPT
-          mkdir -p "$HOME" "$XDG_CONFIG_HOME"
-          export PATH="$tmp/bin:$PATH"
-          export REAL_GO="$(command -v go)"
-          cat > "$tmp/probe/go" <<'SH'
-          #!/bin/sh
-          if [ "$1" = mod ] && [ "$2" = tidy ]; then
-            cp go.mod "$INITIAL_MOD"
-          fi
-          exec "$REAL_GO" "$@"
-          SH
-          chmod +x "$tmp/probe/go"
-          cd "$tmp/project"
-          for project in hello weather helloapp; do
-            export INITIAL_MOD="$tmp/$project.initial.mod"
-            case "$project" in
-              hello) set -- ;;
-              weather) set -- --agent ;;
-              helloapp) set -- --type=app ;;
-            esac
-            PATH="$tmp/probe:$PATH" micro new "$project" "$@"
-            test -s "$INITIAL_MOD"
-            echo "=== $project initial module ==="
-            cat "$INITIAL_MOD"
-            grep -Eq 'go-micro\.dev/v6[[:space:]]+v6\.19\.0([[:space:]]|$)' "$INITIAL_MOD"
-            (
-              cd "$project"
-              go list -m -json go-micro.dev/v6 | tee "$tmp/$project.module.json"
-              python3 - "$tmp/$project.module.json" <<'PY'
-          import json, sys
-          with open(sys.argv[1]) as f:
-              m = json.load(f)
-          assert m["Version"] == "v6.19.0" and not m.get("Replace"), m
-          PY
-              go mod download -json go-micro.dev/v6 > "$tmp/$project.download.json"
-              python3 - "$tmp/$project.download.json" "$proxy/v6.19.0.zip" <<'PY'
-          import hashlib, json, pathlib, sys
-          with open(sys.argv[1]) as f:
-              m = json.load(f)
-          assert not m.get("Error"), m
-          def digest(path):
-              return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
-          assert digest(m["Zip"]) == digest(sys.argv[2]), "candidate module archive mismatch"
-          print("PASS: resolved module zip matches exact candidate fixture")
-          PY
-              go build ./...
-            )
-            echo "PASS: candidate $project exact pin, local module proxy fixture, no replace, compilation"
-          done
-          cd hello
-          timeout --signal=INT --kill-after=10s 8m micro run > "$tmp/server.log" 2>&1 &
-          server_pid=$!
-          ok=false
-          for i in $(seq 1 70); do
-            if ! kill -0 "$server_pid" 2>/dev/null; then
-              echo "micro run exited before the service responded" >&2
-              exit 1
-            fi
-            if timeout 5s micro call hello Hello.Call '{"name":"Alice"}' > "$tmp/call.out" 2>&1 && grep -Fq 'Hello Alice' "$tmp/call.out"; then
-              cat "$tmp/call.out"
-              ok=true
-              break
-            fi
-            sleep 2
-          done
-          test "$ok" = true
-          echo "PASS: candidate installed CLI, real separate-process service RPC; unpublished module proxy fixture"
-
-
-  native_install:
-    name: Native candidate archive installation
+  published:
+    name: Published native archive and public module
     strategy:
       fail-fast: false
       matrix:
         include:
+          - os: ubuntu-latest
+            asset: micro_linux_amd64.tar.gz
           - os: macos-15
             asset: micro_darwin_arm64.tar.gz
           - os: macos-15-intel
@@ -176,54 +20,19 @@ jobs:
           - os: windows-latest
             asset: micro_windows_amd64.zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4.4.0
         with:
           ref: 99d05f46e8aaaeadb21528b4dcec2e26968cd0d9
-          fetch-depth: 1
-          fetch-tags: false
           persist-credentials: false
-      - name: Fetch candidate history and only the previous release tag
-        shell: bash
-        run: |
-          set -eu
-          git fetch --no-tags --unshallow origin 99d05f46e8aaaeadb21528b4dcec2e26968cd0d9 refs/tags/v6.18.0:refs/tags/v6.18.0
-          test "$(git rev-parse HEAD)" = "99d05f46e8aaaeadb21528b4dcec2e26968cd0d9"
-          test "$(git rev-parse --is-shallow-repository)" = false
-          git merge-base --is-ancestor v6.18.0 HEAD
       - uses: actions/setup-go@v5.6.0
         with:
           go-version-file: go.mod
           cache: false
-      - name: Create local-only tag and narrow release targets without changing source
-        shell: bash
-        run: |
-          set -eu
-          git tag v6.19.0 HEAD
-          python - <<'PY'
-          import os, pathlib, platform
-          root = pathlib.Path.cwd()
-          cfg = (root / ".goreleaser.yaml").read_text()
-          osname = {"Windows":"windows", "Darwin":"darwin"}[platform.system()]
-          arch = {"AMD64":"amd64", "x86_64":"amd64", "arm64":"arm64", "ARM64":"arm64"}[platform.machine()]
-          old = "    goos:\n      - linux\n      - windows\n      - darwin\n    goarch:\n      - amd64\n      - arm\n      - arm64\n    goarm:\n      - 7\n    ignore:\n      - goos: windows\n        goarch: arm\n"
-          assert cfg.count(old) == 2
-          cfg = cfg.replace(old, f"    goos:\n      - {osname}\n    goarch:\n      - {arch}\n")
-          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "candidate-release.yaml"
-          path.write_text(cfg)
-          PY
-          test -z "$(git status --porcelain)"
-      - name: Build native release archives without publishing
-        uses: goreleaser/goreleaser-action@v7.3.0
-        with:
-          distribution: goreleaser
-          version: 'v2.20.6'
-          args: release --clean --skip=publish --config "${{ runner.temp }}/candidate-release.yaml"
       - name: Verify checksum and execute archive-installed CLI
         shell: bash
         env:
-          ARCHIVE_DIR: dist
           ASSET: ${{ matrix.asset }}
         run: |
           set -eu
@@ -238,11 +47,14 @@ jobs:
 
           root = pathlib.Path.cwd()
           assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "99d05f46e8aaaeadb21528b4dcec2e26968cd0d9"
-          archives = pathlib.Path(os.environ["ARCHIVE_DIR"])
-          asset = archives / os.environ["ASSET"]
-          checksums = list(archives.glob("*_checksums.txt"))
-          assert len(checksums) == 1, checksums
-          entries = [line.split() for line in checksums[0].read_text().splitlines() if line.strip()]
+          import urllib.request
+          archives = pathlib.Path(os.environ['RUNNER_TEMP'])
+          asset = archives / os.environ['ASSET']
+          checksum = archives / 'go-micro_6.19.0_checksums.txt'
+          for dest in (asset, checksum):
+              with urllib.request.urlopen('https://github.com/micro/go-micro/releases/download/v6.19.0/' + dest.name, timeout=120) as response, dest.open('wb') as out:
+                  out.write(response.read())
+          entries = [line.split() for line in checksum.read_text().splitlines() if line.strip()]
           expected = [parts[0] for parts in entries if len(parts) == 2 and parts[1].lstrip("*") == asset.name]
           assert len(expected) == 1, expected
           digest = hashlib.sha256(asset.read_bytes()).hexdigest()
@@ -276,40 +88,24 @@ jobs:
               # Verify the source revision and the actual scaffold requirement separately.
               mods = [line.split()[2] for line in build.splitlines() if line.split()[:2] == ["mod", "go-micro.dev/v6"]]
               assert mods in (["v6.19.0"], ["v6.19.0+dirty"]), mods
-              assert "vcs.revision=99d05f46e8aaaeadb21528b4dcec2e26968cd0d9" in build, "candidate revision mismatch"
+              assert "vcs.revision=99d05f46e8aaaeadb21528b4dcec2e26968cd0d9" in build, "published revision mismatch"
               for args in (["new", "--help"], ["run", "--help"], ["call", "--help"]):
                   subprocess.run([str(exe), *args], env=env, check=True, timeout=30)
-              print("PASS native archive installation and CLI execution (native-target release configuration):", platform.platform(), flush=True)
-              # Supply exactly HEAD via the same unpublished module proxy fixture as Linux.
-              # A native Go wrapper records go.mod before forwarding the actual tidy command,
-              # so a subsequent Go normalization cannot conceal an incorrect scaffold pin.
+              print("PASS native archive installation and CLI execution (published archive):", platform.platform(), flush=True)
               import json
               import shutil
               work = pathlib.Path(tmp)
-              source = work / "source"
-              source.mkdir()
-              snapshot = work / "source.zip"
-              subprocess.run(["git", "archive", "--format=zip", "-o", str(snapshot), "HEAD"], check=True, timeout=60)
-              with zipfile.ZipFile(snapshot) as z:
-                  z.extractall(source)
-              proxy = work / "proxy" / "go-micro.dev" / "v6" / "@v"
-              proxy.mkdir(parents=True)
-              helper = work / "proxy.go"
-              helper.write_text("""package main
-          import ("os"; "golang.org/x/mod/module"; "golang.org/x/mod/zip")
-          func main() {
-              f, err := os.Create(os.Args[2]); if err != nil { panic(err) }
-              if err := zip.CreateFromDir(f, module.Version{Path:"go-micro.dev/v6",Version:"v6.19.0"}, os.Args[1]); err != nil { panic(err) }
-              if err := f.Close(); err != nil { panic(err) }
-          }
-          """)
               real_go = shutil.which("go", path=env["PATH"])
               assert real_go, "Go toolchain missing"
               env.update(GOWORK="off", GO111MODULE="on", GOFLAGS="", REAL_GO=real_go)
-              subprocess.run([real_go, "run", str(helper), str(source), str(proxy / "v6.19.0.zip")], env=env, check=True, timeout=180)
-              shutil.copyfile(source / "go.mod", proxy / "v6.19.0.mod")
-              (proxy / "v6.19.0.info").write_text(json.dumps({"Version":"v6.19.0","Time":"2026-12-19T00:00:00Z"}))
-              (proxy / "list").write_text("v6.19.0\n")
+              home = work / "home"
+              home.mkdir()
+              for key in list(env):
+                  if key.startswith("MICRO_") or key.endswith("_API_KEY"):
+                      env.pop(key)
+              for key in ("GOPATH", "GOCACHE"):
+                  env[key] = subprocess.check_output([real_go, "env", key], text=True).strip()
+              env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / "config"), GOPROXY="https://proxy.golang.org", GOSUMDB="sum.golang.org", GONOSUMDB="", GOPRIVATE="", GONOPROXY="", GOINSECURE="", GOMODCACHE=str(work / "modcache"))
               wrapper_src = work / "wrapper.go"
               wrapper_src.write_text("""package main
           import ("os"; "os/exec")
@@ -328,7 +124,6 @@ jobs:
           """)
               wrapper = target / ("go.exe" if platform.system() == "Windows" else "go")
               subprocess.run([real_go, "build", "-o", str(wrapper), str(wrapper_src)], env=env, check=True, timeout=180)
-              env.update(GOPROXY=(work / "proxy").as_uri()+",https://proxy.golang.org", GONOSUMDB="go-micro.dev/v6", GOMODCACHE=str(work / "modcache"))
               project = work / "projects"
               project.mkdir()
               for name, flags in (("hello", []), ("weather", ["--agent"]), ("helloapp", ["--type=app"])):
@@ -341,9 +136,40 @@ jobs:
                   resolved = json.loads(subprocess.check_output([real_go, "list", "-m", "-json", "go-micro.dev/v6"], cwd=project / name, env=env, text=True, timeout=60))
                   assert resolved["Version"] == "v6.19.0" and not resolved.get("Replace"), resolved
                   downloaded = json.loads(subprocess.check_output([real_go, "mod", "download", "-json", "go-micro.dev/v6"], cwd=project / name, env=env, text=True, timeout=60))
-                  assert not downloaded.get("Error"), downloaded
-                  assert hashlib.sha256(pathlib.Path(downloaded["Zip"]).read_bytes()).digest() == hashlib.sha256((proxy / "v6.19.0.zip").read_bytes()).digest(), "candidate module archive mismatch"
-                  print("PASS: resolved module zip matches exact candidate fixture", flush=True)
+                  assert not downloaded.get("Error") and downloaded["Version"] == "v6.19.0" and downloaded.get("Sum") and downloaded.get("GoModSum"), downloaded
+                  print("PASS: public module downloaded with sumdb enabled:", downloaded["Sum"], flush=True)
                   subprocess.run([real_go, "build", "./..."], cwd=project / name, env=env, check=True, timeout=240)
-                  print("PASS native archive scaffold exact pin, proxy fixture, no replace, compilation:", name, flush=True)
+                  print("PASS native archive scaffold exact pin, public module, no replace, compilation:", name, flush=True)
+              if platform.system() == "Linux":
+                  import signal
+                  import time
+                  log = work / "service.log"
+                  with log.open("wb") as out:
+                      server = subprocess.Popen([str(exe), "run"], cwd=project / "hello", env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+                      try:
+                          deadline = time.monotonic() + 180
+                          last = ""
+                          while time.monotonic() < deadline:
+                              assert server.poll() is None, "service supervisor exited"
+                              try:
+                                  reply = subprocess.run([str(exe), "call", "hello", "Hello.Call", '{"name":"Alice"}'], cwd=project / "hello", env=env, capture_output=True, text=True, timeout=5)
+                                  last = reply.stdout + reply.stderr
+                                  if reply.returncode == 0 and "Hello Alice" in last:
+                                      print("PASS published CLI real service RPC:", last, flush=True)
+                                      break
+                              except subprocess.TimeoutExpired:
+                                  pass
+                              time.sleep(2)
+                          else:
+                              raise RuntimeError("service call timed out: " + last)
+                          server.send_signal(signal.SIGINT)
+                          server.wait(timeout=30)
+                          assert server.returncode == 0, server.returncode
+                      finally:
+                          if server.poll() is None:
+                              os.killpg(server.pid, signal.SIGKILL)
+                              server.wait(timeout=10)
+                          print(log.read_text(errors="replace"), flush=True)
+                  assert "Deregistering node" in log.read_text(errors="replace")
+                  print("PASS published service graceful shutdown and deregistration", flush=True)
           PY
