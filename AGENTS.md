@@ -1,5 +1,7 @@
 # Repository agent instructions
 
+> **Agent workflow:** Before changing code, read [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md). It defines context-first investigation, framework design, compatibility, implementation, verification and safety expectations. Copilot also receives repository-wide instructions from `.github/copilot-instructions.md`.
+
 These instructions apply to the entire repository.
 
 ## Engineering principles
