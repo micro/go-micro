@@ -32,6 +32,14 @@ To add yours, open an issue to discuss it or submit a PR to this page. Include:
 - Installation instructions and a working example.
 - Tests covering its use with Go Micro.
 
+### Listings
+
+- **[go-micro-x402-nano](https://github.com/dhyabi2/go-micro-x402-nano)**: Nano (XNO) payments for the [x402 wrapper](docs/guides/x402-payments.md).
+  - A `Facilitator` that implements `x402.Facilitator` and `x402.Settler` and checks each payment against your own Nano node. It needs no hosted facilitator and no keys.
+  - A `Client` for Nano's raw amounts, which do not fit `x402.Client`'s `int64`.
+  - Maintainer [@dhyabi2](https://github.com/dhyabi2), MIT, Go Micro v6 (tested with v6.19.0).
+  - Install: `go get github.com/dhyabi2/go-micro-x402-nano`. The README has a server and a client example, and the tests run the stock `x402.Middleware` end to end.
+
 Keep vendor-specific code in your own repository. General improvements and bug fixes to Go Micro are welcome as ordinary PRs and do not require sponsorship. Listings are reviewed for relevance, clarity and functionality.
 
 ## Sponsored integrations
