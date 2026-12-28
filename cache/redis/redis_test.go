@@ -3,9 +3,11 @@ package redis
 import (
 	"context"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
+	rclient "github.com/redis/go-redis/v9"
 	"go-micro.dev/v6/cache"
 )
 
@@ -85,4 +87,64 @@ func TestCache(t *testing.T) {
 			t.Errorf("Expected error")
 		}
 	})
+}
+
+// setRecorder keeps the arguments of the last command and never contacts a server.
+type setRecorder struct {
+	args []interface{}
+}
+
+func (r *setRecorder) DialHook(next rclient.DialHook) rclient.DialHook { return next }
+
+func (r *setRecorder) ProcessHook(rclient.ProcessHook) rclient.ProcessHook {
+	return func(_ context.Context, cmd rclient.Cmder) error {
+		r.args = cmd.Args()
+		return nil
+	}
+}
+
+func (r *setRecorder) ProcessPipelineHook(next rclient.ProcessPipelineHook) rclient.ProcessPipelineHook {
+	return next
+}
+
+func TestPutExpiration(t *testing.T) {
+	tests := []struct {
+		name string
+		opts []cache.Option
+		dur  time.Duration
+		want []interface{}
+	}{
+		{
+			name: "default expiration option",
+			opts: []cache.Option{cache.Expiration(time.Minute)},
+			dur:  cache.DefaultExpiration,
+			want: []interface{}{"set", key, val, "ex", int64(60)},
+		},
+		{
+			name: "explicit duration wins over the option",
+			opts: []cache.Option{cache.Expiration(time.Minute)},
+			dur:  time.Hour,
+			want: []interface{}{"set", key, val, "ex", int64(3600)},
+		},
+		{
+			name: "no expiration without the option",
+			dur:  cache.DefaultExpiration,
+			want: []interface{}{"set", key, val},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := NewRedisCache(append(tt.opts, addr)...).(*redisCache)
+			rec := &setRecorder{}
+			c.client.AddHook(rec)
+
+			if err := c.Put(ctx, key, val, tt.dur); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(rec.args, tt.want) {
+				t.Errorf("expected command %v, got %v", tt.want, rec.args)
+			}
+		})
+	}
 }
