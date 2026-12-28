@@ -45,6 +45,9 @@ func (c *redisCache) Get(ctx context.Context, key string) (interface{}, time.Tim
 }
 
 func (c *redisCache) Put(ctx context.Context, key string, val interface{}, dur time.Duration) error {
+	if dur == cache.DefaultExpiration {
+		dur = c.opts.Expiration
+	}
 	return c.client.Set(ctx, key, val, dur).Err()
 }
 
