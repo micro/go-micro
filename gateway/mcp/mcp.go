@@ -364,10 +364,9 @@ func (s *Server) discoverServices() error {
 		inputSchema["type"] = "object"
 		props := make(map[string]any, len(ep.Request))
 		for _, f := range ep.Request {
-			props[f.Name] = map[string]any{
-				"type":        schema.JSONType(f.Type),
-				"description": toolmeta.FieldDescription(ep.Metadata, f.Name, fmt.Sprintf("%s field", f.Name)),
-			}
+			prop := toolmeta.FieldSchema(f.Type, schema.JSONType)
+			prop["description"] = toolmeta.FieldDescription(ep.Metadata, f.Name, fmt.Sprintf("%s field", f.Name))
+			props[f.Name] = prop
 		}
 		inputSchema["properties"] = props
 
