@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"go-micro.dev/v6/model"
@@ -10,13 +11,14 @@ import (
 )
 
 type DescribedRequest struct {
-	UserID   string `json:"user_id,omitempty" description:"Stable account identifier"`
-	Limit    int    `json:"limit"`
-	Cursor   string `json:",omitempty" description:"Opaque pagination cursor"`
-	Internal string `json:"-" description:"Not exposed"`
-	Name     string `description:"Display name"`
-	Secret   string `json:"secret" description:"Original description"`
-	private  string `description:"Unexported"`
+	UserID   string   `json:"user_id,omitempty" description:"Stable account identifier"`
+	Limit    int      `json:"limit"`
+	Cursor   string   `json:",omitempty" description:"Opaque pagination cursor"`
+	Internal string   `json:"-" description:"Not exposed"`
+	Name     string   `description:"Display name"`
+	Secret   string   `json:"secret" description:"Original description"`
+	Tags     []string `json:"tags" description:"Labels to match"`
+	private  string   `description:"Unexported"`
 }
 
 type DescribedReply struct {
@@ -57,6 +59,7 @@ func TestRequestFieldDescriptionsThroughDiscovery(t *testing.T) {
 			"limit":   fallback,
 			"Name":    "Display name",
 			"secret":  "Manual description",
+			"tags":    "Labels to match",
 		} {
 			field, ok := props[name].(map[string]any)
 			if !ok {
@@ -67,8 +70,12 @@ func TestRequestFieldDescriptionsThroughDiscovery(t *testing.T) {
 				t.Errorf("%s description = %q, want %q", name, got, want)
 			}
 		}
-		if len(props) != 5 {
-			t.Errorf("expected exactly five exposed fields, got %v", props)
+		if len(props) != 6 {
+			t.Errorf("expected exactly six exposed fields, got %v", props)
+		}
+		tags, _ := props["tags"].(map[string]any)
+		if tags["type"] != "array" || !reflect.DeepEqual(tags["items"], map[string]any{"type": "string"}) {
+			t.Errorf("tags schema = %v, want an array of strings", tags)
 		}
 	}
 

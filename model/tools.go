@@ -114,10 +114,9 @@ func (t *Tools) Discover() ([]Tool, error) {
 			props := map[string]any{}
 			if ep.Request != nil {
 				for _, field := range ep.Request.Values {
-					props[field.Name] = map[string]any{
-						"type":        toolJSONType(field.Type),
-						"description": toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s (%s)", field.Name, field.Type)),
-					}
+					prop := toolmeta.FieldSchema(field.Type, toolJSONType)
+					prop["description"] = toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s (%s)", field.Name, field.Type))
+					props[field.Name] = prop
 				}
 			}
 

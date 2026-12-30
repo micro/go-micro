@@ -449,10 +449,9 @@ func registerHandlers(mux *http.ServeMux, tmpls *templates, storeInst store.Stor
 				if ep.Request != nil && len(ep.Request.Values) > 0 {
 					props := inputSchema["properties"].(map[string]any)
 					for _, field := range ep.Request.Values {
-						props[field.Name] = map[string]any{
-							"type":        mapGoTypeToJSON(field.Type),
-							"description": toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s field", field.Name)),
-						}
+						prop := toolmeta.FieldSchema(field.Type, mapGoTypeToJSON)
+						prop["description"] = toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s field", field.Name))
+						props[field.Name] = prop
 					}
 				}
 				tool := map[string]any{
@@ -651,10 +650,9 @@ func registerHandlers(mux *http.ServeMux, tmpls *templates, storeInst store.Stor
 				props := map[string]any{}
 				if ep.Request != nil {
 					for _, field := range ep.Request.Values {
-						props[field.Name] = map[string]any{
-							"type":        mapGoTypeToJSON(field.Type),
-							"description": toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s (%s)", field.Name, field.Type)),
-						}
+						prop := toolmeta.FieldSchema(field.Type, mapGoTypeToJSON)
+						prop["description"] = toolmeta.FieldDescription(ep.Metadata, field.Name, fmt.Sprintf("%s (%s)", field.Name, field.Type))
+						props[field.Name] = prop
 					}
 				}
 				discoveredTools = append(discoveredTools, model.Tool{
