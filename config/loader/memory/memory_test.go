@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"go-micro.dev/v6/config/loader"
 	"go-micro.dev/v6/config/reader"
 	"go-micro.dev/v6/config/source"
 	memsource "go-micro.dev/v6/config/source/memory"
@@ -117,4 +118,64 @@ func TestMemoryLoaderRejectsInvalidWatchedChange(t *testing.T) {
 			t.Fatalf("%s = %q, want %q", key, got, want)
 		}
 	}
+}
+
+func TestMemoryLoaderSyncUpdatesSourceSets(t *testing.T) {
+	newSources := func() (source.Source, source.Source) {
+		return memsource.NewSource(memsource.WithJSON([]byte(`{"a":"1"}`))),
+			memsource.NewSource(memsource.WithJSON([]byte(`{"b":"1"}`)))
+	}
+	assertValues := func(t *testing.T, l loader.Loader, want map[string]string) {
+		t.Helper()
+		for key, value := range want {
+			v, err := l.(*memory).Get(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := v.String(""); got != value {
+				t.Errorf("%s = %q, want %q", key, got, value)
+			}
+		}
+	}
+
+	t.Run("load after sync", func(t *testing.T) {
+		a, b := newSources()
+		l := NewLoader(WithWatcherDisabled())
+		defer l.Close()
+		if err := l.Load(a); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := a.Write(&source.ChangeSet{Format: "json", Data: []byte(`{"a":"2"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		assertValues(t, l, map[string]string{"a": "2"})
+
+		// Loading another source must not bring back the value from before Sync.
+		if err := l.Load(b); err != nil {
+			t.Fatal(err)
+		}
+		assertValues(t, l, map[string]string{"a": "2", "b": "1"})
+	})
+
+	t.Run("watched change after sync", func(t *testing.T) {
+		a, b := newSources()
+		// Sources passed as options are first read by Sync.
+		l := NewLoader(WithWatcherDisabled(), WithSource(a), WithSource(b))
+		defer l.Close()
+		if err := l.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		assertValues(t, l, map[string]string{"a": "1", "b": "1"})
+
+		// A change of one source must not drop the values of the other one.
+		cs := &source.ChangeSet{Format: "json", Data: []byte(`{"b":"2"}`)}
+		if err := l.(*memory).applySourceChange(1, cs); err != nil {
+			t.Fatal(err)
+		}
+		assertValues(t, l, map[string]string{"a": "1", "b": "2"})
+	})
 }

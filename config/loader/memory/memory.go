@@ -5,6 +5,7 @@ import (
 	"container/list"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -244,13 +245,17 @@ func (m *memory) Sync() error {
 	// read the source
 	var gerr []string
 
-	for _, source := range m.sources {
+	// a source that can't be read keeps its previous set
+	current := slices.Clone(m.sets)
+
+	for i, source := range m.sources {
 		ch, err := source.Read()
 		if err != nil {
 			gerr = append(gerr, err.Error())
 			continue
 		}
 		sets = append(sets, ch)
+		current[i] = ch
 	}
 
 	// merge sets
@@ -266,6 +271,8 @@ func (m *memory) Sync() error {
 		m.Unlock()
 		return err
 	}
+	// later loads and watched changes merge on top of these sets
+	m.sets = current
 	m.vals = vals
 	m.snap = &loader.Snapshot{
 		ChangeSet: set,
