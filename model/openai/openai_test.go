@@ -67,8 +67,11 @@ func TestProvider_Defaults(t *testing.T) {
 	p := NewProvider()
 
 	opts := p.Options()
-	if opts.Model != "gpt-4o" {
-		t.Errorf("Expected default model 'gpt-4o', got '%s'", opts.Model)
+	if opts.Model != DefaultModel {
+		t.Errorf("Expected default model %q, got '%s'", DefaultModel, opts.Model)
+	}
+	if got := p.requestOptions().Effort; got != "none" {
+		t.Errorf("Expected reasoning effort 'none' for the default model, got %q", got)
 	}
 	if opts.BaseURL != "https://api.openai.com" {
 		t.Errorf("Expected default base URL 'https://api.openai.com', got '%s'", opts.BaseURL)
@@ -313,5 +316,27 @@ func TestGenerateImageCompatibleEndpoint(t *testing.T) {
 				t.Errorf("got %d requests, want 1", got)
 			}
 		})
+	}
+}
+
+func TestProvider_RequestOptionsKeepsChosenEffortAndModel(t *testing.T) {
+	if got := NewProvider(model.WithEffort("high")).requestOptions().Effort; got != "high" {
+		t.Errorf("Expected chosen effort 'high' to be kept, got %q", got)
+	}
+	if got := NewProvider(model.WithModel("gpt-5.4")).requestOptions().Effort; got != "" {
+		t.Errorf("Expected no effort for a model the caller chose, got %q", got)
+	}
+}
+
+func TestUseCompletionTokens(t *testing.T) {
+	req := map[string]any{"model": DefaultModel, "max_tokens": 100}
+	useCompletionTokens(req)
+	if _, ok := req["max_tokens"]; ok || req["max_completion_tokens"] != 100 {
+		t.Errorf("default model: got %v", req)
+	}
+	other := map[string]any{"model": "gpt-5.4", "max_tokens": 100}
+	useCompletionTokens(other)
+	if other["max_tokens"] != 100 {
+		t.Errorf("other model should keep max_tokens: got %v", other)
 	}
 }

@@ -27,6 +27,10 @@ func init() {
 	model.RegisterToolStream("openai")
 }
 
+// DefaultModel is used when no model is set. OpenAI shuts down gpt-4o on
+// 2027-01-14 and lists gpt-6-luna as its replacement.
+const DefaultModel = "gpt-6-luna"
+
 // Provider implements the model.Model interface for OpenAI
 type Provider struct {
 	opts model.Options
@@ -38,7 +42,7 @@ func NewProvider(opts ...model.Option) *Provider {
 
 	// Set defaults if not provided
 	if options.Model == "" {
-		options.Model = "gpt-4o"
+		options.Model = DefaultModel
 	}
 	if options.BaseURL == "" {
 		options.BaseURL = "https://api.openai.com"
@@ -57,6 +61,29 @@ func (p *Provider) Init(opts ...model.Option) error {
 	return nil
 }
 
+// requestOptions turns reasoning off for the default model when no effort is
+// set: on Chat Completions, gpt-6-luna rejects tools and a non-default
+// temperature unless reasoning_effort is "none".
+func (p *Provider) requestOptions() model.Options {
+	opts := p.opts
+	if opts.Model == DefaultModel && opts.Effort == "" {
+		opts.Effort = "none"
+	}
+	return opts
+}
+
+// useCompletionTokens sends the output limit as max_completion_tokens for the
+// default model, which rejects max_tokens on Chat Completions.
+func useCompletionTokens(req map[string]any) {
+	if req["model"] != DefaultModel {
+		return
+	}
+	if limit, ok := req["max_tokens"]; ok {
+		delete(req, "max_tokens")
+		req["max_completion_tokens"] = limit
+	}
+}
+
 // Options returns the provider options
 func (p *Provider) Options() model.Options {
 	return p.opts
@@ -69,12 +96,13 @@ func (p *Provider) String() string {
 
 // Generate generates a response from the model
 func (p *Provider) Generate(ctx context.Context, req *model.Request, opts ...model.GenerateOption) (*model.Response, error) {
-	return openaiapi.Generate(ctx, p.opts, req, p.callAPI, opts...)
+	return openaiapi.Generate(ctx, p.requestOptions(), req, p.callAPI, opts...)
 }
 
 // Stream generates a streaming response from the OpenAI chat completions API.
 func (p *Provider) Stream(ctx context.Context, req *model.Request, opts ...model.GenerateOption) (model.Stream, error) {
-	apiReq := openaiapi.Request(p.opts, openaiapi.Messages(req), nil)
+	apiReq := openaiapi.Request(p.requestOptions(), openaiapi.Messages(req), nil)
+	useCompletionTokens(apiReq)
 	apiReq["stream"] = true
 	apiReq["stream_options"] = map[string]any{"include_usage": true}
 	reqBody, err := json.Marshal(apiReq)
@@ -178,6 +206,7 @@ func (s *openAIStream) Close() error {
 
 // callAPI makes an HTTP request to the OpenAI API
 func (p *Provider) callAPI(ctx context.Context, req map[string]any) (*model.Response, map[string]any, error) {
+	useCompletionTokens(req)
 	// Marshal request
 	reqBody, err := json.Marshal(req)
 	if err != nil {

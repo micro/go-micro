@@ -261,11 +261,11 @@ Default base URL: `https://api.anthropic.com`
 ```go
 m := model.New("openai",
     model.WithAPIKey("sk-..."),
-    model.WithModel("gpt-4o"), // default
+    model.WithModel("gpt-6-luna"), // default
 )
 ```
 
-Default model: `gpt-4o`
+Default model: `gpt-6-luna` (sent with `reasoning_effort: "none"` unless you set an effort, and with `max_completion_tokens` instead of `max_tokens`)
 Default base URL: `https://api.openai.com`
 
 ### OpenAI-compatible endpoints
