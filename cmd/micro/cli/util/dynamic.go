@@ -122,7 +122,7 @@ func renderValue(path []string, value *registry.Value) string {
 		}
 		return strings.Join(renders, "\n")
 	}
-	return fmt.Sprintf("\t--%v %v", strings.Join(append(path, value.Name), "_"), value.Type)
+	return fmt.Sprintf("\t--%v %v", strings.Join(append(path, value.Name), "-"), value.Type)
 }
 
 // CallService will call a service using the arguments and flags provided
@@ -276,7 +276,7 @@ func ShouldRenderHelp(args []string) bool {
 	return false
 }
 
-// FlagsToRequest parses a set of flags, e.g {name:"Foo", "options_surname","Bar"} and
+// FlagsToRequest parses a set of flags, such as --options-surname, and
 // converts it into a request body. If the key is not a valid object in the request, an
 // error will be returned.
 //
