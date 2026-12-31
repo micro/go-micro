@@ -55,6 +55,7 @@ var (
 		"write":         "INSERT INTO %s.%s(key, value, metadata, expiry) VALUES ($1, $2::bytea, $3, $4) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, metadata = EXCLUDED.metadata, expiry = EXCLUDED.expiry;",
 		"delete":        "DELETE FROM %s.%s WHERE key = $1;",
 		"deleteExpired": "DELETE FROM %s.%s WHERE expiry < now();",
+		"expireKey":     "DELETE FROM %s.%s WHERE key = $1 AND expiry < now();",
 		"showTables":    "SELECT schemaname, tablename FROM pg_catalog.pg_tables WHERE schemaname != 'pg_catalog' AND schemaname != 'information_schema';",
 	}
 )
@@ -330,7 +331,7 @@ func (s *sqlStore) List(opts ...store.ListOption) ([]string, error) {
 	}
 	defer rows.Close()
 	var keys []string
-	records, err := s.rowsToRecords(rows)
+	records, err := s.rowsToRecords(rows, options.Database, options.Table)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +350,7 @@ func (s *sqlStore) List(opts ...store.ListOption) ([]string, error) {
 }
 
 // rowToRecord converts from sql.Row to a store.Record. If the record has expired it will issue a delete in a separate goroutine
-func (s *sqlStore) rowToRecord(row *sql.Row) (*store.Record, error) {
+func (s *sqlStore) rowToRecord(row *sql.Row, database, table string) (*store.Record, error) {
 	var timehelper pq.NullTime
 	record := &store.Record{}
 	metadata := make(Metadata)
@@ -366,7 +367,7 @@ func (s *sqlStore) rowToRecord(row *sql.Row) (*store.Record, error) {
 	if timehelper.Valid {
 		if timehelper.Time.Before(time.Now()) {
 			// record has expired
-			go func() { _ = s.Delete(record.Key) }()
+			go func() { _ = s.expireKey(database, table, record.Key) }()
 			return nil, store.ErrNotFound
 		}
 		record.Expiry = time.Until(timehelper.Time)
@@ -376,7 +377,7 @@ func (s *sqlStore) rowToRecord(row *sql.Row) (*store.Record, error) {
 }
 
 // rowsToRecords converts from sql.Rows to  []*store.Record. If a record has expired it will issue a delete in a separate goroutine
-func (s *sqlStore) rowsToRecords(rows *sql.Rows) ([]*store.Record, error) {
+func (s *sqlStore) rowsToRecords(rows *sql.Rows, database, table string) ([]*store.Record, error) {
 	var records []*store.Record
 	var timehelper pq.NullTime
 
@@ -394,7 +395,7 @@ func (s *sqlStore) rowsToRecords(rows *sql.Rows) ([]*store.Record, error) {
 		if timehelper.Valid {
 			if timehelper.Time.Before(time.Now()) {
 				// record has expired
-				go func() { _ = s.Delete(record.Key) }()
+				go func() { _ = s.expireKey(database, table, record.Key) }()
 			} else {
 				record.Expiry = time.Until(timehelper.Time)
 				records = append(records, record)
@@ -429,7 +430,7 @@ func (s *sqlStore) Read(key string, opts ...store.ReadOption) ([]*store.Record, 
 	defer st.Close()
 
 	row := st.QueryRow(key)
-	record, err := s.rowToRecord(row)
+	record, err := s.rowToRecord(row, options.Database, options.Table)
 	if err != nil {
 		return nil, err
 	}
@@ -477,7 +478,7 @@ func (s *sqlStore) read(key string, options store.ReadOptions) ([]*store.Record,
 
 	defer rows.Close()
 
-	records, err := s.rowsToRecords(rows)
+	records, err := s.rowsToRecords(rows, options.Database, options.Table)
 	if err != nil {
 		return nil, err
 	}
@@ -563,6 +564,18 @@ func (s *sqlStore) Delete(key string, opts ...store.DeleteOption) error {
 	}
 
 	return nil
+}
+
+// expireKey deletes a record if it is still expired, so that one renewed since it was read is kept
+func (s *sqlStore) expireKey(database, table, key string) error {
+	st, err := s.prepare(database, table, "expireKey")
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	_, err = st.Exec(key)
+	return err
 }
 
 func (s *sqlStore) Options() store.Options {
