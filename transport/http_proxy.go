@@ -78,9 +78,7 @@ func proxyDial(conn net.Conn, addr string, proxyURL *url.URL) (_ net.Conn, err e
 		return nil, fmt.Errorf("reading server HTTP response: %w", err)
 	}
 
-	defer func() {
-		err = rsp.Body.Close()
-	}()
+	defer rsp.Body.Close()
 
 	if rsp.StatusCode != http.StatusOK {
 		dump, err := httputil.DumpResponse(rsp, true)
