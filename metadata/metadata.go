@@ -73,7 +73,7 @@ func Set(ctx context.Context, k, v string) context.Context {
 
 // Get returns a single value from metadata in the context.
 func Get(ctx context.Context, key string) (string, bool) {
-	md, ok := FromContext(ctx)
+	md, ok := ctx.Value(metadataKey{}).(Metadata)
 	if !ok {
 		return "", ok
 	}
