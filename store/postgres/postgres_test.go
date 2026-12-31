@@ -6,6 +6,7 @@ package postgres
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"go-micro.dev/v6/store"
@@ -145,4 +146,67 @@ func TestPostgres(t *testing.T) {
 		assert.Len(t, recs2, 1)
 		assert.Equal(t, "foo/baz", recs2[0])
 	})
+}
+
+func TestPostgresExpiredRecord(t *testing.T) {
+	s := NewStore(store.Nodes("postgresql://postgres@localhost:5432/?sslmode=disable"), store.Table("expired_default"))
+	db := s.(*sqlStore).dbConn
+
+	reads := map[string]func(t *testing.T, database, table, key string){
+		"Read": func(t *testing.T, database, table, key string) {
+			_, err := s.Read(key, store.ReadFrom(database, table))
+			assert.ErrorIs(t, err, store.ErrNotFound)
+		},
+		"ReadPrefix": func(t *testing.T, database, table, key string) {
+			recs, err := s.Read(key, store.ReadFrom(database, table), store.ReadPrefix())
+			assert.NoError(t, err)
+			assert.Empty(t, recs)
+		},
+		"List": func(t *testing.T, database, table, key string) {
+			keys, err := s.List(store.ListFrom(database, table), store.ListPrefix(key))
+			assert.NoError(t, err)
+			assert.Empty(t, keys)
+		},
+	}
+
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			count := func(where string) int {
+				var n int
+				assert.NoError(t, db.QueryRow("SELECT count(*) FROM "+where+" WHERE key = $1", name).Scan(&n))
+				return n
+			}
+
+			// the same key is live in the default table and expired in the one being read
+			assert.NoError(t, s.Write(&store.Record{Key: name, Value: []byte("live")}))
+			assert.NoError(t, s.Write(&store.Record{Key: name, Value: []byte("old"), Expiry: -time.Minute}, store.WriteTo("other", "expired")))
+
+			read(t, "other", "expired", name)
+			assert.Eventually(t, func() bool { return count("other.expired") == 0 }, 5*time.Second, 20*time.Millisecond,
+				"the expired record should be deleted from the table it was read from")
+			assert.Equal(t, 1, count("micro.expired_default"), "the record in the default table should be kept")
+		})
+
+		t.Run(name+"ThenRenewed", func(t *testing.T) {
+			assert.NoError(t, s.Write(&store.Record{Key: name, Value: []byte("old"), Expiry: -time.Minute}))
+
+			// renew the record in a transaction that commits after the read has seen the expired one
+			tx, err := db.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback() }()
+			_, err = tx.Exec(`INSERT INTO micro.expired_default(key, value, metadata, expiry) VALUES ($1, 'new', '{}', now() + interval '1 hour')
+				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, expiry = EXCLUDED.expiry`, name)
+			assert.NoError(t, err)
+
+			read(t, "", "", name)
+			assert.NoError(t, tx.Commit())
+
+			assert.Never(t, func() bool {
+				recs, err := s.Read(name)
+				return err != nil || len(recs) != 1
+			}, 500*time.Millisecond, 20*time.Millisecond, "the renewed record should be kept")
+		})
+	}
 }
