@@ -6,6 +6,18 @@ import (
 	"testing"
 )
 
+func TestGetAllocs(t *testing.T) {
+	ctx := NewContext(context.Background(), Metadata{"Micro-Id": "123"})
+	allocs := testing.AllocsPerRun(100, func() {
+		if id, ok := Get(ctx, "Micro-Id"); !ok || id != "123" {
+			t.Fatalf("Get returned %q, %v", id, ok)
+		}
+	})
+	if allocs != 0 {
+		t.Errorf("Get allocated %v times, want 0", allocs)
+	}
+}
+
 func TestMetadataSet(t *testing.T) {
 	ctx := Set(context.TODO(), "Key", "val")
 
