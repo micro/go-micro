@@ -31,3 +31,30 @@ func TestWebAssetChangesTriggerRebuild(t *testing.T) {
 		})
 	}
 }
+
+func TestNewFilesTriggerRebuild(t *testing.T) {
+	dir := t.TempDir()
+	w := New([]string{dir})
+	w.scan(false)
+
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "main.go"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	w.AddDir(other)
+	if got := w.scan(true); len(got) != 0 {
+		t.Fatalf("adding a service triggered a rebuild: %v", got)
+	}
+
+	for _, name := range []string{"handler.go", "index.html"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.scan(true); len(got) != 1 || got[0] != dir {
+			t.Fatalf("new %s changed directories: %v", name, got)
+		}
+		if got := w.scan(true); len(got) != 0 {
+			t.Fatalf("unchanged files triggered a rebuild: %v", got)
+		}
+	}
+}
