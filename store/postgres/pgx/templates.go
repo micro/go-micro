@@ -15,9 +15,9 @@ const createExpiryIndex = `create index if not exists idx_expiry_%s on %s.%s (ex
 
 // base queries
 const (
-	list     = "SELECT key FROM %s.%s WHERE key LIKE $1 and (expiry < now() or expiry isnull)"
-	readOne  = "SELECT key, value, metadata, expiry FROM %s.%s WHERE key = $1 and (expiry < now() or expiry isnull)"
-	readMany = "SELECT key, value, metadata, expiry FROM %s.%s WHERE key LIKE $1 and (expiry < now() or expiry isnull)"
+	list     = "SELECT key FROM %s.%s WHERE key LIKE $1 and (expiry > now() or expiry isnull)"
+	readOne  = "SELECT key, value, metadata, expiry FROM %s.%s WHERE key = $1 and (expiry > now() or expiry isnull)"
+	readMany = "SELECT key, value, metadata, expiry FROM %s.%s WHERE key LIKE $1 and (expiry > now() or expiry isnull)"
 	write    = `INSERT INTO %s.%s(key, value, metadata, expiry)
 VALUES ($1, $2::bytea, $3, $4)
 ON CONFLICT (key)

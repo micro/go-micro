@@ -15,7 +15,6 @@ package pgx
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -33,6 +32,9 @@ import (
 
 const defaultDatabase = "micro"
 const defaultTable = "micro"
+
+// likeEscaper escapes the wildcards of a LIKE pattern
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 type sqlStore struct {
 	options store.Options
@@ -191,10 +193,10 @@ func (s *sqlStore) List(opts ...store.ListOption) ([]string, error) {
 	}
 	pattern := "%"
 	if options.Prefix != "" {
-		pattern = options.Prefix + pattern
+		pattern = likeEscaper.Replace(options.Prefix) + pattern
 	}
 	if options.Suffix != "" {
-		pattern = pattern + options.Suffix
+		pattern = pattern + likeEscaper.Replace(options.Suffix)
 	}
 
 	var rows pgx.Rows
@@ -223,6 +225,9 @@ func (s *sqlStore) List(opts ...store.ListOption) ([]string, error) {
 		}
 		keys = append(keys, key)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
 	return keys, nil
 }
@@ -234,7 +239,7 @@ func (s *sqlStore) rowToRecord(row pgx.Row) (*store.Record, error) {
 	metadata := make(Metadata)
 
 	if err := row.Scan(&record.Key, &record.Value, &metadata, &expiry); err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return record, store.ErrNotFound
 		}
 		return nil, err
@@ -269,6 +274,9 @@ func (s *sqlStore) rowsToRecords(rows pgx.Rows) ([]*store.Record, error) {
 		}
 		records = append(records, record)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return records, nil
 }
 
@@ -297,20 +305,20 @@ func (s *sqlStore) Read(key string, opts ...store.ReadOption) ([]*store.Record, 
 	// read by pattern
 	pattern := "%"
 	if options.Prefix {
-		pattern = key + pattern
+		pattern = likeEscaper.Replace(key) + pattern
 	}
 	if options.Suffix {
-		pattern = pattern + key
+		pattern = pattern + likeEscaper.Replace(key)
 	}
 
 	var rows pgx.Rows
 	if options.Limit > 0 {
 
-		rows, err = db.Query(s.options.Context, queries.ListAscLimit, pattern, options.Limit, options.Offset)
+		rows, err = db.Query(s.options.Context, queries.ReadManyAscLimit, pattern, options.Limit, options.Offset)
 
 	} else {
 
-		rows, err = db.Query(s.options.Context, queries.ListAsc, pattern)
+		rows, err = db.Query(s.options.Context, queries.ReadManyAsc, pattern)
 
 	}
 	if err != nil {
