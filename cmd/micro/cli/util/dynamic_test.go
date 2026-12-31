@@ -451,3 +451,27 @@ func TestAddMetadataToContext(t *testing.T) {
 		})
 	}
 }
+
+func TestNestedFlagHelp(t *testing.T) {
+	req := &goregistry.Value{Values: []*goregistry.Value{{
+		Name:   "options",
+		Values: []*goregistry.Value{{Name: "last_name", Type: "string"}},
+	}}}
+	help := renderFlags(&goregistry.Endpoint{Request: req})
+	fields := strings.Fields(help)
+	if len(fields) != 2 {
+		t.Fatalf("unexpected help: %q", help)
+	}
+	_, flags, err := splitCmdArgs([]string{fields[0], "example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := FlagsToRequest(flags, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]interface{}{"options": map[string]interface{}{"last_name": "example"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
