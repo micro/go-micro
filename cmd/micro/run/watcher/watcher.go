@@ -85,6 +85,7 @@ func (w *Watcher) AddDir(dir string) {
 		}
 	}
 	w.dirs = append(w.dirs, dir)
+	w.scanDirs([]string{dir}, false)
 }
 
 // Dirs returns the currently watched directories
@@ -140,10 +141,15 @@ func (w *Watcher) scan(notify bool) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
+	return w.scanDirs(w.dirs, notify)
+}
+
+// scanDirs runs with w.mu held.
+func (w *Watcher) scanDirs(dirs []string, notify bool) []string {
 	var changed []string
 	changedDirs := make(map[string]bool)
 
-	for _, dir := range w.dirs {
+	for _, dir := range dirs {
 		absDir, err := filepath.Abs(dir)
 		if err != nil {
 			continue
@@ -171,13 +177,10 @@ func (w *Watcher) scan(notify bool) []string {
 			}
 
 			modTime := info.ModTime()
-			if oldTime, exists := w.modTimes[path]; exists {
-				if modTime.After(oldTime) && notify {
-					if !changedDirs[absDir] {
-						changedDirs[absDir] = true
-						changed = append(changed, absDir)
-					}
-				}
+			oldTime, exists := w.modTimes[path]
+			if notify && (!exists || modTime.After(oldTime)) && !changedDirs[absDir] {
+				changedDirs[absDir] = true
+				changed = append(changed, absDir)
 			}
 			w.modTimes[path] = modTime
 
