@@ -3,6 +3,7 @@ package natsjskv
 import (
 	"context"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -366,6 +367,42 @@ func TestExistingBucket(t *testing.T) {
 			t.Fatalf("Expected %v, got %v", ErrBucketNotFound, err)
 		}
 	})
+}
+
+// A cached bucket must not be written back to the cache, as that would restore
+// the handle of a bucket that is being deleted.
+func TestMustGetBucketDeleteRace(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	n := testSetup(ctx, t).(*natsStore)
+
+	const database = "race"
+	for i := 0; i < 500; i++ {
+		cached, err := n.mustGetBucketByName(database)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			var err error
+			for j := 0; j < 20 && err == nil; j++ {
+				_, err = n.mustGetBucketByName(database)
+			}
+			done <- err
+		}()
+		runtime.Gosched()
+		// Delete drops the handle from the cache like this
+		n.buckets.Del(database)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+
+		// A handle looked up after the delete is a new one
+		if got, ok := n.buckets.Get(database); ok && got == cached {
+			t.Fatalf("Deleted handle is back in the cache after %d rounds", i+1)
+		}
+	}
 }
 
 func TestEnforceLimits(t *testing.T) {

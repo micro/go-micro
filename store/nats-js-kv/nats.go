@@ -367,13 +367,20 @@ func (n *natsStore) mustGetBucketByName(name string) (nats.KeyValue, error) {
 
 // mustGetBucket creates a new bucket if it does not exist yet.
 func (n *natsStore) mustGetBucket(kv *nats.KeyValueConfig) (nats.KeyValue, error) {
-	store, err := n.getBucket(kv.Bucket)
-	if errors.Is(err, ErrBucketNotFound) {
-		store, err = n.js.CreateKeyValue(kv)
-		err = errors.Wrapf(err, "Failed to create bucket (%s)", kv.Bucket)
+	if store, ok := n.buckets.Get(kv.Bucket); ok {
+		return store, nil
 	}
+
+	store, err := n.js.KeyValue(kv.Bucket)
 	if err != nil {
-		return nil, err
+		if !errors.Is(err, nats.ErrBucketNotFound) {
+			return nil, errors.Wrapf(err, "Failed to get bucket (%s)", kv.Bucket)
+		}
+
+		store, err = n.js.CreateKeyValue(kv)
+		if err != nil {
+			return nil, errors.Wrapf(err, "Failed to create bucket (%s)", kv.Bucket)
+		}
 	}
 
 	n.buckets.Set(kv.Bucket, store)
