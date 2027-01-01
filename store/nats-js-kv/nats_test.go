@@ -287,6 +287,87 @@ func TestDeleteBucket(t *testing.T) {
 	}
 }
 
+// A bucket written by an earlier process must be found by a new store, which
+// has not opened that bucket yet.
+func TestExistingBucket(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := testSetup(ctx, t)
+
+	const database, tableName = "service", "greeter"
+	for _, key := range []string{"one", "two"} {
+		if err := s.Write(&store.Record{Key: key, Value: []byte(key)}, store.WriteTo(database, tableName)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reopen := func(t *testing.T) store.Store {
+		t.Helper()
+		r := NewStore(store.Nodes(s.Options().Nodes...), EncodeKeys())
+		if err := r.Init(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+		return r
+	}
+
+	t.Run("read", func(t *testing.T) {
+		recs, err := reopen(t).Read("one", store.ReadFrom(database, tableName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(recs) != 1 || string(recs[0].Value) != "one" {
+			t.Fatalf("Expected record one, got %+v", recs)
+		}
+	})
+
+	t.Run("list", func(t *testing.T) {
+		keys, err := reopen(t).List(store.ListFrom(database, tableName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(keys) != 2 {
+			t.Fatalf("Expected 2 keys, got %v", keys)
+		}
+	})
+
+	t.Run("delete", func(t *testing.T) {
+		if err := reopen(t).Delete("one", store.DeleteFrom(database, tableName)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Read("one", store.ReadFrom(database, tableName)); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("Expected %v, got %v", store.ErrNotFound, err)
+		}
+	})
+
+	t.Run("bucket deleted elsewhere", func(t *testing.T) {
+		r := reopen(t)
+		if _, err := r.Read("two", store.ReadFrom(database, tableName)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Delete(database, DeleteBucket()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Read("two", store.ReadFrom(database, tableName)); !errors.Is(err, ErrBucketNotFound) {
+			t.Fatalf("Expected %v, got %v", ErrBucketNotFound, err)
+		}
+		if err := r.Write(&store.Record{Key: "two", Value: []byte("two")}, store.WriteTo(database, tableName)); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("missing bucket", func(t *testing.T) {
+		r := reopen(t)
+		if _, err := r.Read("one", store.ReadFrom("missing", "")); !errors.Is(err, ErrBucketNotFound) {
+			t.Fatalf("Expected %v, got %v", ErrBucketNotFound, err)
+		}
+		// Looking a bucket up must not create it
+		if _, err := r.List(store.ListFrom("missing", "")); !errors.Is(err, ErrBucketNotFound) {
+			t.Fatalf("Expected %v, got %v", ErrBucketNotFound, err)
+		}
+	})
+}
+
 func TestEnforceLimits(t *testing.T) {
 	s := []string{"a", "b", "c", "d"}
 	var testCasts = []struct {
