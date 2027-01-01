@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
+	"io"
 	"regexp"
 	"strings"
 
@@ -94,7 +96,7 @@ func textToolCallKey(call model.ToolCall) string {
 }
 
 func parseTextToolCalls(text string, tools []model.Tool) []model.ToolCall {
-	text = html.UnescapeString(text)
+	text = unescapeOutsideJSON(text)
 	allowed := textToolNames(tools)
 	if len(allowed) == 0 {
 		return nil
@@ -112,6 +114,37 @@ func parseTextToolCalls(text string, tools []model.Tool) []model.ToolCall {
 		}
 	}
 	return nil
+}
+
+// unescapeOutsideJSON unescapes HTML entities in the markup around tool calls.
+// JSON objects that are already valid are kept as is: entities in them are
+// part of the arguments.
+func unescapeOutsideJSON(text string) string {
+	if !strings.Contains(text, "&") {
+		return text
+	}
+	var b strings.Builder
+	start := 0
+	for i := 0; i < len(text); i++ {
+		if text[i] != '{' {
+			continue
+		}
+		var object json.RawMessage
+		dec := json.NewDecoder(strings.NewReader(text[i:]))
+		err := dec.Decode(&object)
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			break // the reply is cut off inside this object
+		}
+		if err != nil {
+			continue
+		}
+		b.WriteString(html.UnescapeString(text[start:i]))
+		b.Write(object)
+		start = i + len(object)
+		i = start - 1
+	}
+	b.WriteString(html.UnescapeString(text[start:]))
+	return b.String()
 }
 
 func partialTextToolCallName(text string, tools []model.Tool) string {
