@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"go-micro.dev/v6/model"
@@ -196,6 +198,70 @@ func TestParseTextToolCallsMixedEscapedAndPlainMarkup(t *testing.T) {
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("calls = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUnescapeOutsideJSONInsideBrokenObject(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "closed object before the error",
+			text: `{"a":{"v":"&amp;"} &amp; {"b":"&amp;"}`,
+			want: `{"a":{"v":"&amp;"} & {"b":"&amp;"}`,
+		},
+		{
+			name: "object at the error",
+			text: `&lt;{ {"v":"&amp;"}`,
+			want: `<{ {"v":"&amp;"}`,
+		},
+		{
+			name: "object in an unescaped string",
+			text: `{"a":"{"v":"&amp;"}"} &amp;`,
+			want: `{"a":"{"v":"&amp;"}"} &`,
+		},
+		{
+			name: "braces and escaped quotes in a string",
+			text: `{"a":"}\"{","b":{"v":"&amp;"},&amp;}`,
+			want: `{"a":"}\"{","b":{"v":"&amp;"},&}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := unescapeOutsideJSON(tc.text); got != tc.want {
+				t.Fatalf("unescapeOutsideJSON = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// brokenNestedJSON returns nested objects with a syntax error at the deepest level.
+func brokenNestedJSON(levels int) string {
+	return strings.Repeat(`{"a":`, levels) + "&amp;"
+}
+
+func TestUnescapeOutsideJSONDecodesBrokenNestingOnce(t *testing.T) {
+	const levels = 1000
+	text := brokenNestedJSON(levels)
+	// A single decode allocates about once per level at most, a decode at
+	// every level several times that.
+	allocs := testing.AllocsPerRun(1, func() { unescapeOutsideJSON(text) })
+	if allocs > 2*levels {
+		t.Fatalf("unescapeOutsideJSON made %.0f allocations for %d levels", allocs, levels)
+	}
+}
+
+func BenchmarkUnescapeOutsideJSONBrokenNesting(b *testing.B) {
+	for _, levels := range []int{100, 1000, 5000, 20000} {
+		text := brokenNestedJSON(levels)
+		b.Run(fmt.Sprintf("levels=%d", levels), func(b *testing.B) {
+			b.SetBytes(int64(len(text)))
+			b.ReportAllocs()
+			for b.Loop() {
+				unescapeOutsideJSON(text)
 			}
 		})
 	}
