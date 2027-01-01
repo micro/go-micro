@@ -179,9 +179,9 @@ func (n *natsStore) Read(key string, opts ...store.ReadOption) ([]*store.Record,
 		opt.Table = n.opts.Table
 	}
 
-	bucket, ok := n.buckets.Get(opt.Database)
-	if !ok {
-		return nil, ErrBucketNotFound
+	bucket, err := n.getBucket(opt.Database)
+	if err != nil {
+		return nil, err
 	}
 
 	keys, err := n.natsKeys(bucket, opt.Table, key, opt.Prefix, opt.Suffix)
@@ -275,9 +275,9 @@ func (n *natsStore) Delete(key string, opts ...store.DeleteOption) error {
 		return nil
 	}
 
-	store, ok := n.buckets.Get(opt.Database)
-	if !ok {
-		return ErrBucketNotFound
+	store, err := n.getBucket(opt.Database)
+	if err != nil {
+		return err
 	}
 
 	if err := store.Delete(n.NatsKey(opt.Table, key)); err != nil {
@@ -306,9 +306,9 @@ func (n *natsStore) List(opts ...store.ListOption) ([]string, error) {
 		opt.Table = n.opts.Table
 	}
 
-	store, ok := n.buckets.Get(opt.Database)
-	if !ok {
-		return nil, ErrBucketNotFound
+	store, err := n.getBucket(opt.Database)
+	if err != nil {
+		return nil, err
 	}
 
 	keys, err := n.microKeys(store, opt.Table, opt.Prefix, opt.Suffix)
@@ -384,6 +384,24 @@ func (n *natsStore) mustGetBucket(kv *nats.KeyValueConfig) (nats.KeyValue, error
 	}
 
 	n.buckets.Set(kv.Bucket, store)
+
+	return store, nil
+}
+
+// getBucket returns an existing bucket. A bucket this store has not opened may
+// have been created by another process, so it is looked up on the server. It is
+// not cached here, as a concurrent Delete of the bucket would leave it stale.
+func (n *natsStore) getBucket(name string) (nats.KeyValue, error) {
+	if store, ok := n.buckets.Get(name); ok {
+		return store, nil
+	}
+
+	store, err := n.js.KeyValue(name)
+	if errors.Is(err, nats.ErrBucketNotFound) {
+		return nil, ErrBucketNotFound
+	} else if err != nil {
+		return nil, errors.Wrapf(err, "Failed to get bucket (%s)", name)
+	}
 
 	return store, nil
 }

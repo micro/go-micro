@@ -3,6 +3,7 @@ package natsjskv
 import (
 	"context"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -284,6 +285,123 @@ func TestDeleteBucket(t *testing.T) {
 	}
 	if len(r) > 0 {
 		t.Fatal("Length of record list should be 0 after bucket deletion", len(r))
+	}
+}
+
+// A bucket written by an earlier process must be found by a new store, which
+// has not opened that bucket yet.
+func TestExistingBucket(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := testSetup(ctx, t)
+
+	const database, tableName = "service", "greeter"
+	for _, key := range []string{"one", "two"} {
+		if err := s.Write(&store.Record{Key: key, Value: []byte(key)}, store.WriteTo(database, tableName)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reopen := func(t *testing.T) store.Store {
+		t.Helper()
+		r := NewStore(store.Nodes(s.Options().Nodes...), EncodeKeys())
+		if err := r.Init(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+		return r
+	}
+
+	t.Run("read", func(t *testing.T) {
+		recs, err := reopen(t).Read("one", store.ReadFrom(database, tableName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(recs) != 1 || string(recs[0].Value) != "one" {
+			t.Fatalf("Expected record one, got %+v", recs)
+		}
+	})
+
+	t.Run("list", func(t *testing.T) {
+		keys, err := reopen(t).List(store.ListFrom(database, tableName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(keys) != 2 {
+			t.Fatalf("Expected 2 keys, got %v", keys)
+		}
+	})
+
+	t.Run("delete", func(t *testing.T) {
+		if err := reopen(t).Delete("one", store.DeleteFrom(database, tableName)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Read("one", store.ReadFrom(database, tableName)); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("Expected %v, got %v", store.ErrNotFound, err)
+		}
+	})
+
+	t.Run("bucket deleted elsewhere", func(t *testing.T) {
+		r := reopen(t)
+		if _, err := r.Read("two", store.ReadFrom(database, tableName)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Delete(database, DeleteBucket()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Read("two", store.ReadFrom(database, tableName)); !errors.Is(err, ErrBucketNotFound) {
+			t.Fatalf("Expected %v, got %v", ErrBucketNotFound, err)
+		}
+		if err := r.Write(&store.Record{Key: "two", Value: []byte("two")}, store.WriteTo(database, tableName)); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("missing bucket", func(t *testing.T) {
+		r := reopen(t)
+		if _, err := r.Read("one", store.ReadFrom("missing", "")); !errors.Is(err, ErrBucketNotFound) {
+			t.Fatalf("Expected %v, got %v", ErrBucketNotFound, err)
+		}
+		// Looking a bucket up must not create it
+		if _, err := r.List(store.ListFrom("missing", "")); !errors.Is(err, ErrBucketNotFound) {
+			t.Fatalf("Expected %v, got %v", ErrBucketNotFound, err)
+		}
+	})
+}
+
+// A cached bucket must not be written back to the cache, as that would restore
+// the handle of a bucket that is being deleted.
+func TestMustGetBucketDeleteRace(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	n := testSetup(ctx, t).(*natsStore)
+
+	const database = "race"
+	for i := 0; i < 500; i++ {
+		cached, err := n.mustGetBucketByName(database)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			var err error
+			for j := 0; j < 20 && err == nil; j++ {
+				_, err = n.mustGetBucketByName(database)
+			}
+			done <- err
+		}()
+		runtime.Gosched()
+		// Delete drops the handle from the cache like this
+		n.buckets.Del(database)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+
+		// A handle looked up after the delete is a new one
+		if got, ok := n.buckets.Get(database); ok && got == cached {
+			t.Fatalf("Deleted handle is back in the cache after %d rounds", i+1)
+		}
 	}
 }
 
