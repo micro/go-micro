@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -450,5 +451,34 @@ func TestGenerateWithRetryDoesNotReplayVisibleOutput(t *testing.T) {
 	_, err := GenerateWithRetry(context.Background(), m, &Request{}, GeneratePolicy{MaxAttempts: 3}, WithTokenHandler(func(string) {}))
 	if err == nil || attempts != 1 {
 		t.Fatalf("attempts=%d error=%v", attempts, err)
+	}
+}
+
+func TestRetryBackoffDoesNotOverflowOnLargeAttempts(t *testing.T) {
+	cases := []struct {
+		name    string
+		attempt int
+		base    time.Duration
+	}{
+		{name: "default base overflows int64 sign bit", attempt: 37, base: 200 * time.Millisecond},
+		{name: "one second base overflows int64 sign bit", attempt: 34, base: time.Second},
+		{name: "shift >= 64 zeros out duration", attempt: 65, base: 200 * time.Millisecond},
+		{name: "very large attempt count", attempt: 1000, base: 10 * time.Millisecond},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := retryBackoff(statusErr(503), tc.attempt, tc.base)
+			if got != 30*time.Second {
+				t.Fatalf("retryBackoff(attempt=%d, base=%s) = %s, want 30s cap", tc.attempt, tc.base, got)
+			}
+		})
+	}
+}
+
+func TestRetryBackoffWithLargeJitterDoesNotOverflowOrPanic(t *testing.T) {
+	got := retryBackoffWithJitter(statusErr(503), 1, 10*time.Millisecond, time.Duration(math.MaxInt64))
+	if got < 10*time.Millisecond || got > 30*time.Second {
+		t.Fatalf("retryBackoffWithJitter() = %s, want in [10ms, 30s]", got)
 	}
 }
