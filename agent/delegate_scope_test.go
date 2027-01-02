@@ -159,3 +159,36 @@ func TestLocalDelegatePolicy(t *testing.T) {
 		t.Fatalf("got %d service calls, want 1", calls)
 	}
 }
+
+func TestConcurrentDelegateSpend(t *testing.T) {
+	a := newTestAgent(MaxSpend(10), ToolSpend("read", 6))
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan model.ToolResult, 1)
+	handle := a.spendWrap(func(_ context.Context, call model.ToolCall) model.ToolResult {
+		if call.ID == "first" {
+			close(started)
+			<-release
+			return refused(call.ID, model.RefusedApproval, "denied")
+		}
+		return model.ToolResult{}
+	})
+	call := func(id string) model.ToolResult {
+		return handle(context.Background(), model.ToolCall{ID: id, Name: "read"})
+	}
+	go func() { done <- call("first") }()
+	select {
+	case <-started:
+	case res := <-done:
+		t.Fatalf("first tool never started: %q", res.Refused)
+	}
+	second := call("second")
+	close(release)
+	<-done
+	if second.Refused != model.RefusedSpendBudget {
+		t.Fatalf("second call should see outstanding reservation, got %q", second.Refused)
+	}
+	if got := call("third"); got.Refused != "" || a.spend.Load() != 6 {
+		t.Fatalf("denied call did not release reservation: %q, spent %d", got.Refused, a.spend.Load())
+	}
+}
