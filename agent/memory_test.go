@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"go-micro.dev/v6/model"
 	"go-micro.dev/v6/registry"
@@ -237,5 +238,87 @@ func TestWithToolError(t *testing.T) {
 	content := toolContent(a.toolHandler(), "boom", nil)
 	if !strings.Contains(content, "kaboom") {
 		t.Errorf("tool error not surfaced: %q", content)
+	}
+}
+
+func TestCompactTextPreservesUTF8(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		max   int
+		want  string
+	}{
+		{
+			name:  "ascii collapses whitespace and truncates",
+			input: "hello   world   again",
+			max:   11,
+			want:  "hello world…",
+		},
+		{
+			name:  "cjk within rune limit not truncated by byte length",
+			input: "a" + strings.Repeat("你", 50),
+			max:   120,
+			want:  "a" + strings.Repeat("你", 50),
+		},
+		{
+			name:  "cjk exact rune boundary",
+			input: "你好世界啊",
+			max:   5,
+			want:  "你好世界啊",
+		},
+		{
+			name:  "cjk truncated on rune boundary",
+			input: "a" + strings.Repeat("你", 10),
+			max:   5,
+			want:  "a" + strings.Repeat("你", 4) + "…",
+		},
+		{
+			name:  "emoji truncated on rune boundary",
+			input: "ab" + strings.Repeat("😀", 10),
+			max:   5,
+			want:  "ab" + strings.Repeat("😀", 3) + "…",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := compactText(tc.input, tc.max)
+			if !utf8.ValidString(got) {
+				t.Fatalf("compactText produced invalid UTF-8: %q", got)
+			}
+			if got != tc.want {
+				t.Fatalf("compactText(%q, %d) = %q, want %q", tc.input, tc.max, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCompactingMemorySummaryPreservesMultibyteUTF8(t *testing.T) {
+	st := store.NewMemoryStore()
+	m := NewCompactingMemory(st, "agent/utf8/history", 2, 1)
+	longCJK := "a" + strings.Repeat("你", 125)
+	m.Add("user", longCJK)
+	m.Add("assistant", "noted")
+	m.Add("user", "follow-up")
+
+	wantPrefix := "user: a" + strings.Repeat("你", 119) + "…"
+	summary := Summary(m)
+	if !utf8.ValidString(summary) {
+		t.Fatalf("compacted summary is not valid UTF-8: %q", summary)
+	}
+	if strings.ContainsRune(summary, utf8.RuneError) {
+		t.Fatalf("compacted summary contains replacement rune: %q", summary)
+	}
+	if !strings.Contains(summary, wantPrefix) {
+		t.Fatalf("compacted summary = %q, want substring %q", summary, wantPrefix)
+	}
+
+	reloaded := NewCompactingMemory(st, "agent/utf8/history", 2, 1)
+	reloadedSummary := Summary(reloaded)
+	if !utf8.ValidString(reloadedSummary) || strings.ContainsRune(reloadedSummary, utf8.RuneError) {
+		t.Fatalf("reloaded summary corrupted UTF-8: %q", reloadedSummary)
+	}
+	if !strings.Contains(reloadedSummary, wantPrefix) {
+		t.Fatalf("reloaded summary = %q, want substring %q", reloadedSummary, wantPrefix)
 	}
 }
