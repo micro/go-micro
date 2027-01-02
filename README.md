@@ -13,6 +13,9 @@ You can run services without an AI model.
 [Mu](https://github.com/micro/mu) is a personal AI workspace built on Go Micro.
 It uses the harness to give its assistant access to authorised services.
 
+[Build your own harness](internal/website/content/en/docs/guides/agent-harness.md#build-your-own-harness)
+or run the offline checks from current source with `go run ./cmd/micro eval`.
+
 ## Features
 
 - **Services:** RPC with streaming, message encoding and service discovery.

@@ -101,6 +101,23 @@ func Resume(ctx context.Context, ag Agent, runID string) (*Response, error) {
 	return a.Resume(ctx, runID)
 }
 
+// Replay decodes a completed Ask from a saved checkpoint, including recorded
+// tool outcomes. It never executes tools, calls a provider or changes the run.
+// The returned response may contain sensitive inputs and outputs.
+func Replay(run Run) (*Response, error) {
+	if run.Status != "done" {
+		return nil, fmt.Errorf("agent: run %s is not complete", run.ID)
+	}
+	var response Response
+	if err := json.Unmarshal(run.State.Data, &response); err != nil {
+		return nil, fmt.Errorf("agent run %s response decode: %w", run.ID, err)
+	}
+	if run.ID == "" || response.RunID != run.ID {
+		return nil, errors.New("agent: checkpoint response ID mismatch")
+	}
+	return &response, nil
+}
+
 func (a *agentImpl) resume(ctx context.Context, runID string) (*Response, error) {
 	if a.opts.Checkpoint == nil {
 		return nil, fmt.Errorf("agent %s has no checkpoint configured", a.opts.Name)

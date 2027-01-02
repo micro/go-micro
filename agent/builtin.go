@@ -852,6 +852,10 @@ func (a *agentImpl) handleDelegate(ctx context.Context, call model.ToolCall) (re
 		WrapTool(a.opts.wrappers...),
 		// Share the caller's reservation counter, never its payment credentials.
 		WrapTool(a.spendWrap),
+		ContextWindow(a.opts.window, a.opts.count),
+		MaxInferenceTokens(a.opts.maxInference),
+		ToolScore(a.opts.score),
+		Fallback(a.opts.fallback),
 		ApproveTool(a.opts.Approve),
 		WithApproval(a.opts.Approval),
 		ModelCallTimeout(a.opts.ModelTimeout),

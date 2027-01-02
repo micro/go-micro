@@ -36,6 +36,10 @@ type customTool struct {
 
 // Options holds agent configuration.
 type Options struct {
+	window, maxCalls, maxInference int
+	count                          func(*model.Request) (int, error)
+	score                          func(string, model.Tool) int
+	fallback                       model.NewFunc
 	// Session scopes conversation memory and plans within this agent.
 	Session string
 

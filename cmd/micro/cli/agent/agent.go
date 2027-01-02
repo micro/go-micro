@@ -94,6 +94,7 @@ func init() {
 		Name:  "agent",
 		Usage: "Manage AI agents (try: micro agent demo)",
 		Subcommands: []*cli.Command{
+			{Name: "replay", Usage: "Inspect a checkpoint without executing tools or calling a model", ArgsUsage: "<agent> <run-id>", Flags: []cli.Flag{&cli.BoolFlag{Name: "output", Usage: "Include sensitive recorded reply and tool payloads for completed runs"}}, Action: replay},
 			{
 				Name:  "demo",
 				Usage: "Show the no-secret first-agent demo command",
@@ -376,6 +377,12 @@ func writeRunHistory(w io.Writer, name, runID string, events []goagent.RunEvent,
 		}
 		if e.Tokens.TotalTokens > 0 {
 			line += fmt.Sprintf(" tokens=%d", e.Tokens.TotalTokens)
+		}
+		if e.Attempt > 0 {
+			line += fmt.Sprintf(" attempt=%d", e.Attempt)
+		}
+		if e.Spent > 0 {
+			line += fmt.Sprintf(" spent=%d", e.Spent)
 		}
 		if e.ParentID != "" {
 			line += " parent=" + e.ParentID

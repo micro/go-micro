@@ -765,3 +765,11 @@ Two things the CLI can't do for you (and `micro loop verify` reminds you of):
 2. **Set branch protection.** Require the CI checks with **0 approving reviews**
    so the builder's native auto-merge lands PRs the moment CI is green — that
    green-CI gate is the loop's only safety mechanism, so keep the suite strong.
+
+## Agent evaluation and replay (current source)
+
+Run `micro eval --json` offline. Use `--file suite.json` for custom cases.
+Repeat `--provider provider:model` to compare live providers (may incur charges).
+Use `micro runs NAME` to find a run and `micro agent replay NAME RUN_ID` to
+inspect stored steps. Add `--output` before NAME only if the completed reply
+is safe to display. See the [harness guide](../../internal/website/content/en/docs/guides/agent-harness.md#build-your-own-harness).

@@ -10,6 +10,97 @@ called directly and owns its model and credentials.
 The framework also supplies discovery, RPC and storage. Those support
 agents, but are not substitutes for managing the model's conversation and tools.
 
+## Build your own harness
+
+These examples target the current source tree. Start with two offline checks
+and an interrupted inventory reservation. Neither command needs an API key.
+
+```sh
+go run ./cmd/micro eval --json
+go run ./examples/agent-durable
+```
+
+Use the existing agent options to control the work. For example, give a
+weather assistant one service, at most four advertised tools and enough
+budget for two full requests.
+
+```go
+a := agent.New(
+    agent.Name("forecast"),
+    agent.Services("weather"),
+    agent.ToolScore(agent.Relevance), agent.MaxTools(4),
+    agent.ContextWindow(8192, nil), agent.MaxTokens(512),
+    agent.MaxInferenceTokens(16384), agent.MaxModelCalls(2),
+    agent.ModelRetry(2, time.Second),
+    agent.WithCheckpoint(agent.StoreCheckpoint(db, "forecast")),
+)
+```
+
+Supply your own store as db and configure your model as usual. Ranking runs
+after service filtering. It weights names above descriptions. A custom scorer
+can hide tools with a negative score. Enforce permissions at dispatch too.
+Ranking controls what the model sees.
+
+The window reserves output and counts the serialized request, including
+instructions, retrieved text, tools, history and results. The default estimate
+uses one unit per JSON byte. Pass a provider tokenizer as the second argument
+to ContextWindow for a closer count. Oldest turns drop from this request
+only. If required content cannot fit, Ask returns ErrContextWindow.
+
+MaxModelCalls and MaxInferenceTokens share a budget across Generate attempts,
+plan continuations and local delegates. Each Ask or resume starts fresh.
+Failed attempts consume their reservation. Set positive MaxTokens for a token
+budget. Provider-internal loops, remote agents, billing and tool payments are
+outside this estimate. Use the existing spend limit for paid tools.
+
+For transient failures, add agent.Fallback with a model.NewFunc that configures
+its own credentials and accepts the supplied tool handler and output limit.
+Retries require ModelRetry. Only choose a fallback allowed to receive the same
+data. After output or tool dispatch the retry cannot switch providers.
+Direct Stream checks request size and does not switch providers.
+
+### Inspect and recover
+
+```sh
+micro runs forecast
+micro runs forecast RUN_ID
+micro agent replay forecast RUN_ID
+```
+
+Use the same store and checkpoint namespace as the running agent. The timeline
+shows model attempts and context estimates when recording is enabled. Replay
+shows step names, status and attempts. Add --output before the agent name to
+read a completed response, which can contain sensitive data. Replay never
+calls the model or tools. To continue interrupted work use agent.Resume with
+the original configuration and checkpoint. Reconcile uncertain tool outcomes
+before retrying. Use a persistent store across process restarts.
+
+### Measure your workload
+
+Save this JSON as suite.json and run `micro eval --file suite.json --json`.
+
+```json
+[{"name":"delivery","prompt":"Use lookup once and report status","record":"delivered","contains":"delivered"}]
+```
+
+The offline fixture echoes the prompt, or calls lookup and echoes the record.
+Each case checks a case-sensitive substring and checkpoint replay. Cases with
+a record also require exactly one lookup. A failed case exits nonzero.
+Compare models by repeating `--provider provider:model`. This sends the prompt
+and potentially the record to each selected provider and may incur charges.
+Compare pass rates, attempts, latency and reported usage on identical cases.
+Zero usage may mean the provider omitted counts.
+
+```sh
+GOMAXPROCS=1 go test ./agent -run '^$' -bench '^BenchmarkHarnessContext$' -benchmem -count=3
+```
+
+On Linux amd64 (Xeon Platinum 8573C), three runs took 1.01–1.34 ms per
+operation and allocated about 449 kB each. This ranks 1,000 tools, selects ten
+and fits 500 messages into an 8,192-unit window reserving 512 for output.
+One Go execution slot limits parallelism. This measures local preparation
+and allocations only. It excludes inference, network latency and process RSS.
+
 ## Current limits
 
 - Development chat saves conversations and plans. `/new` starts a separate

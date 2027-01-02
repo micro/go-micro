@@ -16,7 +16,7 @@ func TestDurableAgentExampleResumesWithoutReplayingTool(t *testing.T) {
 	if !strings.Contains(out, "resumed reply: sku-123 is reserved; no duplicate reservation was made") {
 		t.Fatalf("example output %q did not show the resumed response", out)
 	}
-	if !strings.Contains(out, "tool executions: 1") {
+	if !strings.Contains(out, "replayed outcomes: 1") || !strings.Contains(out, "tool executions: 1") {
 		t.Fatalf("example output %q did not prove the tool was not replayed", out)
 	}
 }
