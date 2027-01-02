@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
+	"io"
 	"regexp"
 	"strings"
 
@@ -94,7 +96,7 @@ func textToolCallKey(call model.ToolCall) string {
 }
 
 func parseTextToolCalls(text string, tools []model.Tool) []model.ToolCall {
-	text = html.UnescapeString(text)
+	text = unescapeOutsideJSON(text)
 	allowed := textToolNames(tools)
 	if len(allowed) == 0 {
 		return nil
@@ -112,6 +114,66 @@ func parseTextToolCalls(text string, tools []model.Tool) []model.ToolCall {
 		}
 	}
 	return nil
+}
+
+// unescapeOutsideJSON unescapes HTML entities in the markup around tool calls.
+// JSON objects that are already valid are kept as is: entities in them are
+// part of the arguments.
+func unescapeOutsideJSON(text string) string {
+	if !strings.Contains(text, "&") {
+		return text
+	}
+	var b strings.Builder
+	start := 0
+	broken := map[int]bool{}
+	for i := 0; i < len(text); i++ {
+		if text[i] != '{' || broken[i] {
+			continue
+		}
+		var object json.RawMessage
+		dec := json.NewDecoder(strings.NewReader(text[i:]))
+		err := dec.Decode(&object)
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			break // the reply is cut off inside this object
+		}
+		var syntaxErr *json.SyntaxError
+		if errors.As(err, &syntaxErr) {
+			// Objects still open at the error would fail at the same byte, so
+			// don't decode them again. Offset counts the offending byte.
+			for _, open := range openJSONObjects(text[i : i+int(syntaxErr.Offset)-1]) {
+				broken[i+open] = true
+			}
+		}
+		if err != nil {
+			continue
+		}
+		b.WriteString(html.UnescapeString(text[start:i]))
+		b.Write(object)
+		start = i + len(object)
+		i = start - 1
+	}
+	b.WriteString(html.UnescapeString(text[start:]))
+	return b.String()
+}
+
+// openJSONObjects returns the offsets of the objects that are not closed in
+// prefix, the part of a JSON value before a syntax error.
+func openJSONObjects(prefix string) []int {
+	var open []int
+	inString := false
+	for i := 0; i < len(prefix); i++ {
+		switch c := prefix[i]; {
+		case inString && c == '\\':
+			i++
+		case c == '"':
+			inString = !inString
+		case !inString && c == '{':
+			open = append(open, i)
+		case !inString && c == '}':
+			open = open[:len(open)-1]
+		}
+	}
+	return open
 }
 
 func partialTextToolCallName(text string, tools []model.Tool) string {
