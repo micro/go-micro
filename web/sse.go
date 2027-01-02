@@ -215,7 +215,7 @@ func (b *SSEBroadcaster) BroadcastEvent(eventType string, data interface{}) erro
 
 func isSSEFormatted(message []byte) bool {
 	return (bytes.HasPrefix(message, []byte("event:")) || bytes.HasPrefix(message, []byte("data:"))) &&
-		bytes.HasSuffix(message, []byte("\n\n"))
+		(bytes.HasSuffix(message, []byte("\n\n")) || bytes.HasSuffix(message, []byte("\r\n\r\n")))
 }
 
 func formatSSEData(s string) string {

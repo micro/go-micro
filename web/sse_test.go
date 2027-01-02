@@ -235,7 +235,7 @@ func readSSEFrame(t *testing.T, reader *bufio.Reader) string {
 			t.Fatalf("failed reading SSE frame (partial=%q): %v", frame.String(), err)
 		}
 		frame.WriteString(line)
-		if line == "\n" {
+		if line == "\n" || line == "\r\n" {
 			return frame.String()
 		}
 	}
@@ -272,6 +272,8 @@ func TestSSEBroadcaster_BroadcastTextStartingWithEOrD(t *testing.T) {
 		{payload: "deploy complete", want: "data: deploy complete\n\n"},
 		{payload: "line1\nline2", want: "data: line1\ndata: line2\n\n"},
 		{payload: "event: ping\ndata: ok\n\n", want: "event: ping\ndata: ok\n\n"},
+		{payload: "event: ping\r\ndata: ok\r\n\r\n", want: "event: ping\r\ndata: ok\r\n\r\n"},
+		{payload: "data: ok\r\n\r\n", want: "data: ok\r\n\r\n"},
 	}
 
 	for _, tc := range cases {
