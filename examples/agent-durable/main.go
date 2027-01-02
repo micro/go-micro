@@ -9,13 +9,16 @@ import (
 	"sync/atomic"
 
 	micro "go-micro.dev/v6"
+	"go-micro.dev/v6/agent"
 	"go-micro.dev/v6/model"
+	"go-micro.dev/v6/registry"
 	"go-micro.dev/v6/store"
 )
 
 func main() {
 	ctx := context.Background()
-	checkpoint := micro.StoreCheckpoint(store.NewMemoryStore(), "durable-agent-demo")
+	db := store.NewMemoryStore()
+	checkpoint := micro.StoreCheckpoint(db, "durable-agent-demo")
 	m := &demoModel{failFirst: true}
 	model.Register("durable-demo", func(opts ...model.Option) model.Model {
 		_ = m.Init(opts...)
@@ -24,7 +27,11 @@ func main() {
 	var reservations atomic.Int32
 
 	ag := micro.NewAgent("durable-agent-demo",
-		micro.AgentWithCheckpoint(checkpoint),
+		agent.WithStore(db), agent.WithRegistry(registry.NewMemoryRegistry()),
+		micro.AgentServices(), micro.AgentWithCheckpoint(checkpoint),
+		micro.AgentContextWindow(8192, nil), micro.AgentMaxTokens(512),
+		micro.AgentMaxModelCalls(2), micro.AgentMaxInferenceTokens(16384),
+		micro.AgentToolScore(agent.Relevance), micro.AgentMaxTools(1),
 		micro.AgentProvider("durable-demo"),
 		micro.AgentTool("inventory.reserve", "reserve inventory exactly once", map[string]any{
 			"sku": map[string]any{"type": "string"},
@@ -50,6 +57,15 @@ func main() {
 		panic(err)
 	}
 	fmt.Println("resumed reply:", resp.Reply)
+	saved, found, err := checkpoint.Load(ctx, resp.RunID)
+	if err != nil || !found {
+		panic("missing completed checkpoint")
+	}
+	recorded, err := micro.AgentReplay(saved)
+	if err != nil || recorded.Reply != resp.Reply {
+		panic("replay failed")
+	}
+	fmt.Println("replayed outcomes:", len(recorded.ToolCalls))
 	fmt.Println("tool executions:", reservations.Load())
 }
 
@@ -66,6 +82,9 @@ func (m *demoModel) Options() model.Options { return m.opts }
 func (m *demoModel) String() string         { return "durable-demo" }
 
 func (m *demoModel) Generate(ctx context.Context, req *model.Request, opts ...model.GenerateOption) (*model.Response, error) {
+	if len(req.Tools) != 1 || req.Tools[0].Name != "inventory.reserve" {
+		return nil, errors.New("reservation tool not selected")
+	}
 	if m.opts.ToolHandler != nil {
 		res := m.opts.ToolHandler(ctx, model.ToolCall{
 			ID:    "reserve-1",

@@ -14,3 +14,7 @@ after the tool call was checkpointed. `micro.AgentPending` finds the unfinished
 run and `micro.AgentResume` continues it from the saved checkpoint. The final
 `tool executions: 1` line is the important bit: the reservation tool was not
 called a second time during resume.
+
+The example also verifies the completed reply with `micro.AgentReplay`.
+Replay reads the saved outcome without executing the tool or model. The
+demo uses memory for isolation. Use persistent storage across processes.

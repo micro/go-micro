@@ -79,6 +79,7 @@ type agentImpl struct {
 	toolErr   error
 	opts      Options
 	model     model.Model
+	alternate model.Model
 	tools     *model.Tools
 	mem       Memory
 	server    server.Server
@@ -203,6 +204,19 @@ func (a *agentImpl) setupWithToolHandler(handler model.ToolHandler) {
 	if handler == nil {
 		handler = a.toolHandler()
 	}
+	next := handler
+	handler = func(ctx context.Context, call model.ToolCall) model.ToolResult {
+		if sent, ok := ctx.Value(attemptKey{}).(*atomic.Bool); ok {
+			sent.Store(true)
+		}
+		return next(ctx, call)
+	}
+	a.alternate = nil
+	if a.opts.fallback != nil {
+		if alt := a.opts.fallback(model.WithToolHandler(handler), model.WithMaxTokens(a.opts.MaxTokens)); alt != nil {
+			a.alternate = a.tracedModel(alt)
+		}
+	}
 	modelOpts = append(modelOpts, model.WithToolHandler(handler))
 	a.model = model.New(a.opts.Provider, modelOpts...)
 	if a.model != nil {
@@ -290,7 +304,7 @@ func (a *agentImpl) Stream(ctx context.Context, message string) (model.Stream, e
 			return nil, fmt.Errorf("agent: unknown model provider %q", a.opts.Provider)
 		}
 	}
-	toolList, err := a.discoverTools()
+	toolList, err := a.discoverTools(message)
 	if err != nil {
 		return nil, fmt.Errorf("discover tools: %w", err)
 	}
@@ -311,12 +325,20 @@ func (a *agentImpl) Stream(ctx context.Context, message string) (model.Stream, e
 	// starts), so the copy is passed through untrimmed: a trailing user
 	// message equal to this one is real prior context, not a duplicate.
 	messages := append([]model.Message(nil), a.mem.Messages()...)
-	stream, err := a.model.Stream(ctx, &model.Request{
+	req := &model.Request{
 		Prompt:       message,
 		SystemPrompt: a.buildPrompt(),
 		Tools:        toolList,
 		Messages:     messages,
-	})
+	}
+	n, err := a.fit(req)
+	if err != nil {
+		return nil, err
+	}
+	if a.opts.maxInference != 0 && (a.opts.MaxTokens <= 0 || n+a.opts.MaxTokens > a.opts.maxInference) {
+		return nil, ErrModelBudget
+	}
+	stream, err := a.model.Stream(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -431,7 +453,7 @@ func (a *agentImpl) askLocked(ctx context.Context, runID, message, parentRunID s
 			}
 		}
 	}
-	toolList, err := a.discoverTools()
+	toolList, err := a.discoverTools(message)
 	if err != nil {
 		return nil, fmt.Errorf("discover tools: %w", err)
 	}
@@ -444,6 +466,7 @@ func (a *agentImpl) askLocked(ctx context.Context, runID, message, parentRunID s
 		active = activeHistory{name: a.opts.Name, session: a.opts.Session, prompt: message, archived: memory.retrieveAll}
 	}
 	ctx = context.WithValue(ctx, activeHistoryKey{}, active)
+	ctx = a.withBudget(ctx)
 	a.steps = 0
 	a.spend.Store(0)
 	a.calls = map[string]int{}
@@ -509,7 +532,7 @@ func (a *agentImpl) askLocked(ctx context.Context, runID, message, parentRunID s
 	const maxPlanCompletionTurns = 6
 	var resp *model.Response
 	for planCompletionTurn := 0; ; planCompletionTurn++ {
-		resp, err = model.GenerateWithRetry(ctx, a.model, &model.Request{
+		resp, err = a.generate(ctx, &model.Request{
 			Prompt:       message,
 			SystemPrompt: a.buildPrompt(),
 			Tools:        toolList,
@@ -820,7 +843,7 @@ func (a *agentImpl) Stop() error {
 	return nil
 }
 
-func (a *agentImpl) discoverTools() ([]model.Tool, error) {
+func (a *agentImpl) discoverTools(prompt ...string) ([]model.Tool, error) {
 	all, err := a.tools.Discover()
 	if err != nil {
 		return nil, err
@@ -853,13 +876,17 @@ func (a *agentImpl) discoverTools() ([]model.Tool, error) {
 	if !a.ephemeral {
 		scoped = append(scoped, builtinTools()...)
 	}
-	if limit := a.opts.MaxTools; limit > 0 && len(scoped) > limit {
+	limit := a.opts.MaxTools
+	if a.opts.score != nil || limit > 0 && len(scoped) > limit {
 		sort.SliceStable(scoped, func(i, j int) bool {
 			if scoped[i].Name == scoped[j].Name {
 				return scoped[i].OriginalName < scoped[j].OriginalName
 			}
 			return scoped[i].Name < scoped[j].Name
 		})
+		scoped = a.rank(strings.Join(prompt, " "), scoped)
+	}
+	if limit > 0 && len(scoped) > limit {
 		dropped := make([]string, 0, len(scoped)-limit)
 		for _, tool := range scoped[limit:] {
 			dropped = append(dropped, tool.Name)

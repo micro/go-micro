@@ -52,6 +52,7 @@ test-coverage:
 # This mirrors the default CI path so local dogfooding catches scaffold,
 # run/chat/inspect, and 0→hero regressions before a PR is opened.
 harness:
+	$(MAKE) harness-eval
 	$(MAKE) harness-recovery
 	$(MAKE) cli-wayfinding
 	$(MAKE) inner-loop
@@ -155,3 +156,8 @@ service-smoke:
 .PHONY: harness-recovery
 harness-recovery:
 	go test ./agent -count=1 -v -run '^(TestCheckpointToolWriteInterruption|TestResumePendingAfterFreshAgentRestartDoesNotReplayCompletedTool|TestDurableApprovalExecutesSavedCallAfterRestart|TestResumeFailedCheckpointDoesNotDuplicateCompactedMemory)$$'
+
+.PHONY: harness-eval
+harness-eval:
+	go test ./agent/eval ./cmd/micro/cli/agent ./examples/agent-durable
+	go run ./cmd/micro eval --json
