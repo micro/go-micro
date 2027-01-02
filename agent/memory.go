@@ -334,8 +334,12 @@ func summarizeMessages(msgs []model.Message) string {
 
 func compactText(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if max > 0 && len(s) > max {
-		return s[:max] + "…"
+	if max <= 0 || len(s) <= max {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) > max {
+		return string(runes[:max]) + "…"
 	}
 	return s
 }
