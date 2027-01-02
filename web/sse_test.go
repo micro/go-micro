@@ -225,3 +225,99 @@ func TestSSEBroadcaster_ClosedStream(t *testing.T) {
 		// No zero-value events were forwarded after channel closure.
 	}
 }
+
+func readSSEFrame(t *testing.T, reader *bufio.Reader) string {
+	t.Helper()
+	var frame strings.Builder
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("failed reading SSE frame (partial=%q): %v", frame.String(), err)
+		}
+		frame.WriteString(line)
+		if line == "\n" || line == "\r\n" {
+			return frame.String()
+		}
+	}
+}
+
+func TestSSEBroadcaster_BroadcastTextStartingWithEOrD(t *testing.T) {
+	b := NewSSEBroadcaster()
+	if err := b.Start(); err != nil {
+		t.Fatalf("Failed to start broadcaster: %v", err)
+	}
+	defer b.Stop()
+
+	server := httptest.NewServer(b.Handler())
+	defer server.Close()
+
+	resp, err := http.Get(server.URL)
+	if err != nil {
+		t.Fatalf("Failed to connect: %v", err)
+	}
+	defer resp.Body.Close()
+
+	reader := bufio.NewReader(resp.Body)
+	// Consume initial connected event.
+	if initFrame := readSSEFrame(t, reader); !strings.HasPrefix(initFrame, "event: connected\n") {
+		t.Fatalf("unexpected initial frame: %q", initFrame)
+	}
+
+	cases := []struct {
+		payload string
+		want    string
+	}{
+		{payload: "done", want: "data: done\n\n"},
+		{payload: "error: something failed", want: "data: error: something failed\n\n"},
+		{payload: "deploy complete", want: "data: deploy complete\n\n"},
+		{payload: "line1\nline2", want: "data: line1\ndata: line2\n\n"},
+		{payload: "event: ping\ndata: ok\n\n", want: "event: ping\ndata: ok\n\n"},
+		{payload: "event: ping\r\ndata: ok\r\n\r\n", want: "event: ping\r\ndata: ok\r\n\r\n"},
+		{payload: "data: ok\r\n\r\n", want: "data: ok\r\n\r\n"},
+	}
+
+	for _, tc := range cases {
+		b.Broadcast([]byte(tc.payload))
+		// Follow with a sentinel so an unframed payload without "\n\n" fails
+		// loudly instead of hanging the reader forever.
+		b.Broadcast([]byte("sentinel"))
+
+		frame := readSSEFrame(t, reader)
+		if frame != tc.want {
+			t.Fatalf("Broadcast(%q) frame = %q, want %q", tc.payload, frame, tc.want)
+		}
+		if sentinel := readSSEFrame(t, reader); sentinel != "data: sentinel\n\n" {
+			t.Fatalf("sentinel frame after %q = %q, want %q", tc.payload, sentinel, "data: sentinel\n\n")
+		}
+	}
+}
+
+func TestSSEBroadcaster_BroadcastHTMLMultiline(t *testing.T) {
+	b := NewSSEBroadcaster()
+	if err := b.Start(); err != nil {
+		t.Fatalf("Failed to start broadcaster: %v", err)
+	}
+	defer b.Stop()
+
+	server := httptest.NewServer(b.Handler())
+	defer server.Close()
+
+	resp, err := http.Get(server.URL)
+	if err != nil {
+		t.Fatalf("Failed to connect: %v", err)
+	}
+	defer resp.Body.Close()
+
+	reader := bufio.NewReader(resp.Body)
+	if initFrame := readSSEFrame(t, reader); !strings.HasPrefix(initFrame, "event: connected\n") {
+		t.Fatalf("unexpected initial frame: %q", initFrame)
+	}
+
+	b.BroadcastHTML("update", "<div>\n  <p>hi</p>\n</div>")
+
+	got := readSSEFrame(t, reader)
+	want := "event: update\ndata: <div>\ndata:   <p>hi</p>\ndata: </div>\n\n"
+	if got != want {
+		t.Fatalf("BroadcastHTML frame = %q, want %q", got, want)
+	}
+}
