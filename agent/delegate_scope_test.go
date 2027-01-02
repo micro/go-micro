@@ -56,3 +56,46 @@ func TestDelegateRejectsOutOfScopeTarget(t *testing.T) {
 		}
 	}
 }
+
+// A local delegate has isolated history, but calls the same services under
+// the parent's middleware. A wrapper can stop a call before RPC dispatch.
+func TestLocalDelegateToolWrappers(t *testing.T) {
+	reg := registry.NewMemoryRegistry()
+	if err := reg.Register(&registry.Service{
+		Name: "files", Version: "1",
+		Nodes:     []*registry.Node{{Id: "files", Address: "127.0.0.1:1"}},
+		Endpoints: []*registry.Endpoint{{Name: "Service.Write"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	observe := func(next model.ToolHandler) model.ToolHandler {
+		return func(ctx context.Context, call model.ToolCall) model.ToolResult {
+			order = append(order, "observe")
+			return next(ctx, call)
+		}
+	}
+	deny := func(model.ToolHandler) model.ToolHandler {
+		return func(ctx context.Context, call model.ToolCall) model.ToolResult {
+			order = append(order, "deny")
+			return refused(call.ID, model.RefusedApproval, "read only")
+		}
+	}
+	fakeGen = func(ctx context.Context, opts model.Options, req *model.Request) (*model.Response, error) {
+		if len(req.Tools) != 1 || req.Tools[0].OriginalName != "files.Service.Write" {
+			t.Errorf("unexpected delegated tools: %v", req.Tools)
+			return &model.Response{Reply: "unexpected tools"}, nil
+		}
+		result := opts.ToolHandler(ctx, model.ToolCall{ID: "write", Name: req.Tools[0].Name})
+		if result.Refused != model.RefusedApproval {
+			t.Errorf("expected wrapper refusal, got %+v", result)
+		}
+		return &model.Response{Reply: "done"}, nil
+	}
+	defer func() { fakeGen = nil }()
+	a := newTestAgent(Name("parent"), WithRegistry(reg), Services("files"), WrapTool(observe, deny))
+	res := a.handleDelegate(context.Background(), model.ToolCall{ID: "delegate", Input: map[string]any{"task": "update file"}})
+	if got := strings.Join(order, ","); got != "observe,deny" {
+		t.Fatalf("wrapper order = %q, result: %+v", got, res)
+	}
+}

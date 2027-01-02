@@ -119,12 +119,11 @@ func Builtins(opts ...Option) (tools []model.Tool, handle func(name string, inpu
 // client/server wrappers. The base executes the call (custom tools,
 // delegate, or RPC); the built-in guardrails wrap it; developer wrappers
 // (WrapTool) wrap those, outermost, so they observe every call and its
-// result including guardrail refusals. Ephemeral sub-agents get the bare
-// service handler so they can neither plan nor re-delegate (which
-// prevents runaway recursion).
+// result including guardrail refusals. Local sub-agents wrap only the service handler,
+// so they cannot plan or re-delegate.
 func (a *agentImpl) toolHandler() model.ToolHandler {
 	if a.ephemeral {
-		return a.toolTimeoutWrap(a.tools.Handler())
+		return a.wrapTools(a.toolTimeoutWrap(a.tools.Handler()))
 	}
 
 	// Innermost first: base, then guardrails (approve → loop → step →
@@ -141,7 +140,10 @@ func (a *agentImpl) toolHandler() model.ToolHandler {
 	h = a.stepWrap(h)
 	h = a.planWrap(h)
 	h = contextWrap(h)
-	h = a.traceTool(h)
+	return a.wrapTools(a.traceTool(h))
+}
+
+func (a *agentImpl) wrapTools(h model.ToolHandler) model.ToolHandler {
 	for i := len(a.opts.wrappers) - 1; i >= 0; i-- {
 		h = a.opts.wrappers[i](h)
 	}
@@ -822,6 +824,7 @@ func (a *agentImpl) handleDelegate(ctx context.Context, call model.ToolCall) (re
 		WithRegistry(a.opts.Registry),
 		WithClient(a.opts.Client),
 		WithStore(a.opts.Store),
+		WrapTool(a.opts.wrappers...),
 		ModelCallTimeout(a.opts.ModelTimeout),
 		ModelRetry(a.opts.ModelMaxAttempts, a.opts.ModelRetryBackoff),
 		ToolCallTimeout(a.opts.ToolTimeout),
