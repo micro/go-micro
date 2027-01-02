@@ -238,16 +238,22 @@ func retryBackoff(err error, attempt int, base time.Duration) time.Duration {
 	return retryBackoffWithJitter(err, attempt, base, 0)
 }
 
+const maxRetryBackoff = 30 * time.Second
+
 func retryBackoffWithJitter(err error, attempt int, base, jitter time.Duration) time.Duration {
 	backoff := base
 	if backoff <= 0 {
 		backoff = 200 * time.Millisecond
 	}
-	if shift := attempt - 1; shift > 0 {
-		backoff <<= shift
+	if backoff > maxRetryBackoff {
+		backoff = maxRetryBackoff
 	}
-	if backoff > 30*time.Second {
-		backoff = 30 * time.Second
+	for step := 1; step < attempt && backoff < maxRetryBackoff; step++ {
+		if backoff > maxRetryBackoff/2 {
+			backoff = maxRetryBackoff
+			break
+		}
+		backoff *= 2
 	}
 
 	var retryAfter RetryAfterCoder
@@ -256,11 +262,15 @@ func retryBackoffWithJitter(err error, attempt int, base, jitter time.Duration) 
 			backoff = delay
 		}
 	}
-	if jitter > 0 {
-		backoff += time.Duration(rand.Int64N(int64(jitter) + 1))
+	if backoff >= maxRetryBackoff {
+		return maxRetryBackoff
 	}
-	if backoff > 30*time.Second {
-		return 30 * time.Second
+	if jitter > 0 {
+		maxJitter := maxRetryBackoff - backoff
+		if jitter > maxJitter {
+			jitter = maxJitter
+		}
+		backoff += time.Duration(rand.Int64N(int64(jitter) + 1))
 	}
 	return backoff
 }
