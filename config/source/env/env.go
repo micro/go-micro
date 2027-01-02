@@ -18,6 +18,7 @@ type env struct {
 	opts             source.Options
 	prefixes         []string
 	strippedPrefixes []string
+	asString         bool
 }
 
 func (e *env) Read() (*source.ChangeSet, error) {
@@ -49,7 +50,9 @@ func (e *env) Read() (*source.ChangeSet, error) {
 		tmp := make(map[string]interface{})
 		for i, k := range keys {
 			if i == 0 {
-				if intValue, err := strconv.Atoi(value); err == nil {
+				if e.asString {
+					tmp[k] = value
+				} else if intValue, err := strconv.Atoi(value); err == nil {
 					tmp[k] = intValue
 				} else if boolValue, err := strconv.ParseBool(value); err == nil {
 					tmp[k] = boolValue
@@ -131,6 +134,7 @@ func NewSource(opts ...source.Option) source.Source {
 
 	var sp []string
 	var pre []string
+	var asString bool
 	if p, ok := options.Context.Value(strippedPrefixKey{}).([]string); ok {
 		sp = p
 	}
@@ -139,8 +143,12 @@ func NewSource(opts ...source.Option) source.Source {
 		pre = p
 	}
 
+	if v, ok := options.Context.Value(asStringKey{}).(bool); ok {
+		asString = v
+	}
+
 	if len(sp) > 0 || len(pre) > 0 {
 		pre = append(pre, DefaultPrefixes...)
 	}
-	return &env{prefixes: pre, strippedPrefixes: sp, opts: options}
+	return &env{prefixes: pre, strippedPrefixes: sp, asString: asString, opts: options}
 }
