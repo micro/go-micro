@@ -50,6 +50,11 @@ micro.NewAgent("worker", micro.AgentApproveTool(
 
 `ApproveTool` is a *before* gate. When you need the full lifecycle — timing, logging, metrics, retries, or inspecting the result — wrap the execution instead. `WrapTool` is the tool-side analogue of go-micro's `client.CallWrapper` and `server.HandlerWrapper`: a wrapper takes the next handler and returns a new one, so code before the `next(...)` call runs *before* the tool, and code after runs *after*.
 
+On the development branch, a local sub-agent applies the parent's tool wrappers
+to its service calls in registration order. The parent’s `delegate` call can
+still be in progress when a child calls a service, so avoid holding a shared
+lock across `next`. Remote agents configure their own middleware.
+
 ```go
 import "go-micro.dev/v6/model"
 

@@ -16,6 +16,11 @@ runs before the tool, code after runs after. That single seam covers
 the whole lifecycle — before/after hooks, timing, metrics, retries,
 inspecting results.
 
+On the development branch, a local sub-agent applies the parent's tool wrappers
+to its service calls in registration order. The parent’s `delegate` call can
+still be in progress when a child calls a service, so avoid holding a shared
+lock across `next`. Remote agents configure their own middleware.
+
 ## What this example does
 
 One flaky `weather` service and one agent with two wrappers:
@@ -61,3 +66,7 @@ Needs an LLM provider key:
 export ANTHROPIC_API_KEY=sk-ant-...   # or OPENAI_API_KEY, GEMINI_API_KEY, ...
 go run main.go
 ```
+
+Local delegates inherit tool approval and share the parent's per-Ask
+MaxSpend limit. Configure ToolSpend with the advertised tool name.
+Delegates receive no payment credentials. Remote agents enforce their own policy.

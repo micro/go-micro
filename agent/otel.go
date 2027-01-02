@@ -410,7 +410,7 @@ func (a *agentImpl) traceTool(next model.ToolHandler) model.ToolHandler {
 	return func(ctx context.Context, call model.ToolCall) model.ToolResult {
 		info, _ := model.RunInfoFrom(ctx)
 		start := time.Now()
-		spentBefore := a.spend
+		spentBefore := a.spend.Load()
 
 		if a.opts.TraceProvider == nil {
 			res := next(ctx, call)
@@ -420,7 +420,7 @@ func (a *agentImpl) traceTool(next model.ToolHandler) model.ToolHandler {
 			if toolAttempts <= 0 {
 				toolAttempts = 1
 			}
-			e := RunEvent{Time: time.Now(), RunID: info.RunID, ParentID: info.ParentID, Agent: info.Agent, Kind: "tool", Name: call.Name, Attempt: toolAttempts, MaxAttempts: a.opts.ToolMaxAttempts, LatencyMS: dur, Refused: res.Refused, Error: resErr, ErrorKind: classifyToolError(resErr), Spent: a.spend, ToolSpend: a.spend - spentBefore}
+			e := RunEvent{Time: time.Now(), RunID: info.RunID, ParentID: info.ParentID, Agent: info.Agent, Kind: "tool", Name: call.Name, Attempt: toolAttempts, MaxAttempts: a.opts.ToolMaxAttempts, LatencyMS: dur, Refused: res.Refused, Error: resErr, ErrorKind: classifyToolError(resErr), Spent: a.spend.Load(), ToolSpend: a.spend.Load() - spentBefore}
 			applyRunInfoToEvent(&e, info)
 			a.recordRunEvent(e)
 			return res
@@ -436,7 +436,7 @@ func (a *agentImpl) traceTool(next model.ToolHandler) model.ToolHandler {
 		ctx, span := a.tracer().Start(ctx, spanNameToolCall, trace.WithAttributes(spanAttrs...))
 		res := next(ctx, call)
 		dur := time.Since(start).Milliseconds()
-		toolSpend := a.spend - spentBefore
+		toolSpend := a.spend.Load() - spentBefore
 		attrs := []attribute.KeyValue{attribute.Int64(AttrLatencyMS, dur)}
 		toolAttempts := res.Attempts
 		if toolAttempts <= 0 {
@@ -447,7 +447,7 @@ func (a *agentImpl) traceTool(next model.ToolHandler) model.ToolHandler {
 			attrs = append(attrs, attribute.Int(AttrToolMaxAttempts, a.opts.ToolMaxAttempts))
 		}
 		if toolSpend > 0 {
-			attrs = append(attrs, attribute.Int64(AttrSpend, a.spend), attribute.Int64(AttrToolSpend, toolSpend))
+			attrs = append(attrs, attribute.Int64(AttrSpend, a.spend.Load()), attribute.Int64(AttrToolSpend, toolSpend))
 		}
 		if res.Refused != "" {
 			attrs = append(attrs, attribute.Bool(AttrGuardrailBlock, true), attribute.String(AttrRefusal, res.Refused))
@@ -464,7 +464,7 @@ func (a *agentImpl) traceTool(next model.ToolHandler) model.ToolHandler {
 		} else {
 			span.SetStatus(codes.Ok, "")
 		}
-		e := RunEvent{Time: time.Now(), RunID: info.RunID, ParentID: info.ParentID, Agent: info.Agent, Kind: "tool", Name: call.Name, Attempt: toolAttempts, MaxAttempts: a.opts.ToolMaxAttempts, LatencyMS: dur, Refused: res.Refused, Error: resErr, ErrorKind: classifyToolError(resErr), Spent: a.spend, ToolSpend: toolSpend}
+		e := RunEvent{Time: time.Now(), RunID: info.RunID, ParentID: info.ParentID, Agent: info.Agent, Kind: "tool", Name: call.Name, Attempt: toolAttempts, MaxAttempts: a.opts.ToolMaxAttempts, LatencyMS: dur, Refused: res.Refused, Error: resErr, ErrorKind: classifyToolError(resErr), Spent: a.spend.Load(), ToolSpend: toolSpend}
 		applyRunInfoToEvent(&e, info)
 		a.recordSpanEvent(span, e)
 		span.End()

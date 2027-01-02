@@ -416,6 +416,9 @@ func WithCheckpoint(c Checkpoint) Option {
 // retries, or custom policy. Wrappers run outside the built-in guardrails
 // (MaxSteps, LoopLimit, ApproveTool), so they observe every call and its
 // result, including refusals. Multiple wrappers compose outermost-first.
+// Local sub-agents apply the same wrappers to their service calls. A wrapper
+// around delegate can therefore enclose another wrapped call. Remote agents
+// configure their own wrappers.
 //
 //	micro.NewAgent("worker", micro.AgentWrapTool(
 //	    func(next model.ToolHandler) model.ToolHandler {
