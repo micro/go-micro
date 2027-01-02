@@ -410,6 +410,10 @@ func FlagsToRequest(flags map[string][]string, req *registry.Value) (map[string]
 		if !found {
 			return nil, fmt.Errorf("unknown flag: %v", key)
 		}
+		// without a value, a bool flag is true and a slice flag is empty
+		if len(value) == 0 && ty != "bool" && !strings.HasPrefix(ty, "[]") {
+			return nil, fmt.Errorf("flag needs a value: --%v", key)
+		}
 		parsed, err := coerceValue(ty, value)
 		if err != nil {
 			return nil, err

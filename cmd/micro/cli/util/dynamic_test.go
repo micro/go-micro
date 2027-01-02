@@ -475,3 +475,20 @@ func TestNestedFlagHelp(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestFlagWithoutValue(t *testing.T) {
+	for _, typ := range []string{"string", "int32", "int64", "float64", "map[string]string"} {
+		t.Run(typ, func(t *testing.T) {
+			_, flags, err := splitCmdArgs([]string{"--v"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, err := FlagsToRequest(flags, &goregistry.Value{
+				Values: []*goregistry.Value{{Name: "v", Type: typ}},
+			})
+			if err == nil {
+				t.Fatalf("got %v, want an error", req)
+			}
+		})
+	}
+}
