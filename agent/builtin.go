@@ -426,8 +426,8 @@ type inputPause struct {
 
 func (a *agentImpl) approveWrap(next model.ToolHandler) model.ToolHandler {
 	return func(ctx context.Context, call model.ToolCall) model.ToolResult {
-		if a.approvalErr != nil {
-			return refused(call.ID, model.RefusedApproval, a.approvalErr.Error())
+		if a.toolErr != nil {
+			return refused(call.ID, model.RefusedApproval, a.toolErr.Error())
 		}
 		if a.pause != nil && a.pause.ApprovalID != "" {
 			return refused(call.ID, model.RefusedApproval, a.pause.Message)
@@ -448,7 +448,7 @@ func (a *agentImpl) approveWrap(next model.ToolHandler) model.ToolHandler {
 				return refused(call.ID, model.RefusedApproval, ctx.Err().Error())
 			}
 			if err != nil {
-				a.approvalErr = err
+				a.toolErr = err
 				return refused(call.ID, model.RefusedApproval, err.Error())
 			}
 			switch decision.Status {
@@ -457,30 +457,30 @@ func (a *agentImpl) approveWrap(next model.ToolHandler) model.ToolHandler {
 				return refused(call.ID, model.RefusedApproval, decision.Reason)
 			case ApprovalPending:
 				if a.opts.Checkpoint == nil || a.currentRun == nil || decision.ID == "" {
-					a.approvalErr = fmt.Errorf("pending approval requires a checkpoint and nonempty ID")
-					return refused(call.ID, model.RefusedApproval, a.approvalErr.Error())
+					a.toolErr = fmt.Errorf("pending approval requires a checkpoint and nonempty ID")
+					return refused(call.ID, model.RefusedApproval, a.toolErr.Error())
 				}
 				if _, exists := findStep(a.currentRun.Steps, approvalPrefix+decision.ID); exists {
-					a.approvalErr = fmt.Errorf("approval ID %s already exists in this run", decision.ID)
-					return refused(call.ID, model.RefusedApproval, a.approvalErr.Error())
+					a.toolErr = fmt.Errorf("approval ID %s already exists in this run", decision.ID)
+					return refused(call.ID, model.RefusedApproval, a.toolErr.Error())
 				}
 				data, err := json.Marshal(approvalRecord{ID: decision.ID, Call: call, Reason: decision.Reason})
 				if err != nil {
-					a.approvalErr = err
+					a.toolErr = err
 					return refused(call.ID, model.RefusedApproval, err.Error())
 				}
 				a.currentRun.Steps = append(a.currentRun.Steps, StepRecord{Name: approvalPrefix + decision.ID, Status: "pending", Result: string(data)})
 				a.pause = &approvalPause{ApprovalID: decision.ID, Tool: call.Name, Message: decision.Reason}
 				// ponytail: persistApprovalPause never returns nil (PausedError or save err), so no nil check
 				if err := a.persistApprovalPause(ctx, a.currentRun); !errors.Is(err, ErrRunPaused) {
-					a.approvalErr = err
+					a.toolErr = err
 					a.currentRun.Steps = a.currentRun.Steps[:len(a.currentRun.Steps)-1]
 					a.pause = nil
 				}
 				return refused(call.ID, model.RefusedApproval, decision.Reason)
 			default:
-				a.approvalErr = fmt.Errorf("invalid approval decision %q", decision.Status)
-				return refused(call.ID, model.RefusedApproval, a.approvalErr.Error())
+				a.toolErr = fmt.Errorf("invalid approval decision %q", decision.Status)
+				return refused(call.ID, model.RefusedApproval, a.toolErr.Error())
 			}
 		}
 		if a.opts.Approve != nil {

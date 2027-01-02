@@ -836,3 +836,55 @@ func TestApprovalDenialPausesCheckpointedRunAndResumeContinues(t *testing.T) {
 		t.Fatalf("model calls = %d, want 2", calls)
 	}
 }
+
+type interruptedToolStore struct {
+	Checkpoint
+	at, saves int
+	id        string
+}
+
+func (c *interruptedToolStore) Save(ctx context.Context, r Run) error {
+	c.id = r.ID
+	c.saves++
+	if c.saves >= c.at {
+		return errors.New("storage offline")
+	}
+	return c.Checkpoint.Save(ctx, r)
+}
+
+func TestCheckpointToolWriteInterruption(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		at, want int
+	}{{"before dispatch", 2, 0}, {"after dispatch", 3, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			cp := &interruptedToolStore{Checkpoint: StoreCheckpoint(store.NewMemoryStore(), "writer"), at: tc.at}
+			writes := 0
+			writer := WithTool("write", "write once", nil, func(context.Context, map[string]any) (string, error) { writes++; return "saved", nil })
+			fakeGen = func(ctx context.Context, opts model.Options, _ *model.Request) (*model.Response, error) {
+				for _, id := range []string{"first", "second"} {
+					opts.ToolHandler(ctx, model.ToolCall{ID: id, Name: "write", Input: map[string]any{"key": id}})
+				}
+				return &model.Response{Reply: "done"}, nil
+			}
+			defer func() { fakeGen = nil }()
+			a := newTestAgent(Name("writer"), WithCheckpoint(cp), writer)
+			if _, err := a.Ask(ctx, "save"); err == nil || !strings.Contains(err.Error(), "storage offline") {
+				t.Fatalf("save error lost: %v", err)
+			}
+			if writes != tc.want {
+				t.Fatalf("writes=%d, want %d", writes, tc.want)
+			}
+			restarted := newTestAgent(Name("writer"), WithCheckpoint(cp.Checkpoint), writer)
+			_, err := Resume(ctx, restarted, cp.id)
+			if tc.want == 1 {
+				if err == nil || !strings.Contains(err.Error(), "unknown outcome") || writes != 1 {
+					t.Fatalf("unsafe resume: writes=%d error=%v", writes, err)
+				}
+			} else if err != nil || writes != 2 {
+				t.Fatalf("safe retry: writes=%d error=%v", writes, err)
+			}
+		})
+	}
+}
