@@ -66,3 +66,7 @@ Needs an LLM provider key:
 export ANTHROPIC_API_KEY=sk-ant-...   # or OPENAI_API_KEY, GEMINI_API_KEY, ...
 go run main.go
 ```
+
+Local delegates inherit tool approval and share the parent's per-Ask
+MaxSpend limit. Configure ToolSpend with the advertised tool name.
+Delegates receive no payment credentials. Remote agents enforce their own policy.

@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -91,11 +92,13 @@ type agentImpl struct {
 	// persist no history, and have no built-in tools (so they cannot
 	// plan or re-delegate).
 	ephemeral bool
+	// Local delegates can dispatch only the exact endpoints they discovered.
+	delegatedTools map[string]model.Tool
 
 	// steps counts tool executions in the current Ask, for MaxSteps.
 	steps int
 	// spend counts reserved paid-tool spend in the current Ask, for MaxSpend.
-	spend int64
+	spend atomic.Int64
 	// calls counts identical tool calls (name+args) in the current Ask,
 	// for LoopLimit.
 	calls map[string]int
@@ -433,7 +436,7 @@ func (a *agentImpl) askLocked(ctx context.Context, runID, message, parentRunID s
 	}
 	ctx = context.WithValue(ctx, activeHistoryKey{}, active)
 	a.steps = 0
-	a.spend = 0
+	a.spend.Store(0)
 	a.calls = map[string]int{}
 	a.pause = nil
 	a.approvalErr = nil
@@ -854,6 +857,13 @@ func (a *agentImpl) discoverTools() ([]model.Tool, error) {
 		}
 		logger.Warnf("agent %s: MaxTools=%d omitted tools: %s", a.opts.Name, limit, strings.Join(dropped, ", "))
 		scoped = scoped[:limit]
+	}
+	if a.ephemeral {
+		a.delegatedTools = make(map[string]model.Tool, len(scoped)*2)
+		for _, tool := range scoped {
+			a.delegatedTools[tool.Name] = tool
+			a.delegatedTools[tool.OriginalName] = tool
+		}
 	}
 	return scoped, nil
 }

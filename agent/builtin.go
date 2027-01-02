@@ -123,7 +123,25 @@ func Builtins(opts ...Option) (tools []model.Tool, handle func(name string, inpu
 // so they cannot plan or re-delegate.
 func (a *agentImpl) toolHandler() model.ToolHandler {
 	if a.ephemeral {
-		return a.wrapTools(a.toolTimeoutWrap(a.tools.Handler()))
+		rpc := a.toolTimeoutWrap(a.tools.Handler())
+		// Check policy using the advertised name and dispatch the exact dotted
+		// endpoint, even when two service names map to the same safe alias.
+		h := a.wrapTools(a.approveWrap(func(ctx context.Context, call model.ToolCall) model.ToolResult {
+			tool, ok := a.delegatedTools[call.Name]
+			if !ok {
+				return refused(call.ID, model.RefusedApproval, "unknown delegated tool")
+			}
+			call.Name = tool.OriginalName
+			return rpc(ctx, call)
+		}))
+		return contextWrap(func(ctx context.Context, call model.ToolCall) model.ToolResult {
+			tool, ok := a.delegatedTools[call.Name]
+			if !ok {
+				return refused(call.ID, model.RefusedApproval, "unknown delegated tool")
+			}
+			call.Name = tool.Name
+			return h(ctx, call)
+		})
 	}
 
 	// Innermost first: base, then guardrails (approve → loop → step →
@@ -196,11 +214,11 @@ func (a *agentImpl) x402PayWrap(next model.ToolHandler) model.ToolHandler {
 		}
 		budget := a.opts.Budget
 		if budget > 0 {
-			remaining := budget - a.spend
+			remaining := budget - a.spend.Load()
 			if remaining <= 0 {
 				return refused(call.ID, model.RefusedSpendBudget, fmt.Sprintf(
 					"x402 spend budget exceeded: no budget remaining for %s (spent %d of %d)",
-					call.Name, a.spend, budget))
+					call.Name, a.spend.Load(), budget))
 			}
 			budget = remaining
 		}
@@ -221,7 +239,7 @@ func (a *agentImpl) x402PayWrap(next model.ToolHandler) model.ToolHandler {
 		if err != nil {
 			return errResult(call.ID, err.Error())
 		}
-		a.spend += client.Spent()
+		a.spend.Add(client.Spent())
 		var value any
 		if err := json.Unmarshal(body, &value); err != nil {
 			value = string(body)
@@ -506,20 +524,27 @@ func (a *agentImpl) spendWrap(next model.ToolHandler) model.ToolHandler {
 		if amount <= 0 || a.opts.MaxSpend <= 0 {
 			return next(ctx, call)
 		}
-		if a.spend+amount > a.opts.MaxSpend {
-			return refused(call.ID, model.RefusedSpendBudget, fmt.Sprintf(
-				"x402 spend budget exceeded: paying %d for %s would exceed per-run budget (spent %d of %d)",
-				amount, call.Name, a.spend, a.opts.MaxSpend))
+		// Concurrent delegates reserve against the same per-Ask limit.
+		var spent int64
+		for {
+			spent = a.spend.Load()
+			if amount > a.opts.MaxSpend-spent {
+				return refused(call.ID, model.RefusedSpendBudget, fmt.Sprintf(
+					"x402 spend budget exceeded: paying %d for %s would exceed per-run budget (spent %d of %d)",
+					amount, call.Name, spent, a.opts.MaxSpend))
+			}
+			if a.spend.CompareAndSwap(spent, spent+amount) {
+				break
+			}
 		}
-		a.spend += amount
 		if info, ok := model.RunInfoFrom(ctx); ok {
-			info.Spent = a.spend
+			info.Spent = spent + amount
 			info.ToolSpend = amount
 			ctx = model.WithRunInfo(ctx, info)
 		}
 		res := next(ctx, call)
 		if res.Refused != "" || toolErrorMessage(res) != "" {
-			a.spend -= amount
+			a.spend.Add(-amount)
 		}
 		return res
 	}
@@ -825,6 +850,10 @@ func (a *agentImpl) handleDelegate(ctx context.Context, call model.ToolCall) (re
 		WithClient(a.opts.Client),
 		WithStore(a.opts.Store),
 		WrapTool(a.opts.wrappers...),
+		// Share the caller's reservation counter, never its payment credentials.
+		WrapTool(a.spendWrap),
+		ApproveTool(a.opts.Approve),
+		WithApproval(a.opts.Approval),
 		ModelCallTimeout(a.opts.ModelTimeout),
 		ModelRetry(a.opts.ModelMaxAttempts, a.opts.ModelRetryBackoff),
 		ToolCallTimeout(a.opts.ToolTimeout),

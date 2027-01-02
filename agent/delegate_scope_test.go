@@ -2,9 +2,12 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
+	"go-micro.dev/v6/client"
+	codecBytes "go-micro.dev/v6/codec/bytes"
 	"go-micro.dev/v6/model"
 	"go-micro.dev/v6/registry"
 )
@@ -97,5 +100,62 @@ func TestLocalDelegateToolWrappers(t *testing.T) {
 	res := a.handleDelegate(context.Background(), model.ToolCall{ID: "delegate", Input: map[string]any{"task": "update file"}})
 	if got := strings.Join(order, ","); got != "observe,deny" {
 		t.Fatalf("wrapper order = %q, result: %+v", got, res)
+	}
+}
+
+func TestLocalDelegatePolicy(t *testing.T) {
+	reg := registry.NewMemoryRegistry()
+	if err := reg.Register(&registry.Service{
+		Name: "files", Version: "1", Nodes: []*registry.Node{{Id: "files", Address: "127.0.0.1:1"}},
+		Endpoints: []*registry.Endpoint{{Name: "Service.Read"}, {Name: "Service.Write"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	cl := &fakeClient{Client: client.DefaultClient, callFn: func(ctx context.Context, req client.Request, rsp interface{}) error {
+		calls++
+		if req.Service() != "files" || req.Endpoint() != "Service.Read" {
+			t.Errorf("unexpected RPC %s %s", req.Service(), req.Endpoint())
+		}
+		rsp.(*codecBytes.Frame).Data = []byte(`{"ok":true}`)
+		return nil
+	}}
+	a := newTestAgent(Name("parent"), WithClient(cl), WithRegistry(reg), Services("files"),
+		MaxSpend(10), ToolSpend("files_Service_Read", 6),
+		ApproveTool(func(name string, _ map[string]any) (bool, string) { return name != "files_Service_Write", "read only" }),
+		WithApproval(func(ctx context.Context, call model.ToolCall) (ApprovalDecision, error) {
+			if call.Input["blocked"] == true {
+				return ApprovalDecision{Status: ApprovalDenied}, nil
+			}
+			return ApprovalDecision{Status: ApprovalApproved}, nil
+		}))
+	defer func() { fakeGen = nil }()
+	for i, tc := range []struct {
+		name    string
+		blocked bool
+		want    string
+	}{
+		{"other.Service.Read", false, model.RefusedApproval},
+		{"files_Service_Write", false, model.RefusedApproval},
+		{"files_Service_Read", true, model.RefusedApproval},
+		{"files_Service_Read", false, ""},
+		{"files.Service.Read", false, model.RefusedSpendBudget},
+	} {
+		seen := false
+		fakeGen = func(ctx context.Context, opts model.Options, req *model.Request) (*model.Response, error) {
+			seen = true
+			got := opts.ToolHandler(ctx, model.ToolCall{ID: "one", Name: tc.name, Input: map[string]any{"blocked": tc.blocked}})
+			if got.Refused != tc.want {
+				t.Errorf("%s: got %q, want %q", tc.name, got.Refused, tc.want)
+			}
+			return &model.Response{Reply: "done"}, nil
+		}
+		a.handleDelegate(context.Background(), model.ToolCall{ID: "delegate", Input: map[string]any{"task": fmt.Sprint("step ", i)}})
+		if !seen {
+			t.Fatal("delegate did not execute")
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("got %d service calls, want 1", calls)
 	}
 }
