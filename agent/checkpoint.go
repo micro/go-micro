@@ -91,6 +91,8 @@ func (a *agentImpl) ResumeInput(ctx context.Context, runID, input string) (*Resp
 // returned from the checkpoint without calling the model or replaying tool
 // calls; failed, interrupted (timeout/rate_limited), or in-progress runs
 // continue from the saved input message and reuse completed tool results.
+// If a tool is still in progress, reconcile its outcome with the service
+// before retrying. Resume will not replay a potentially completed write.
 func Resume(ctx context.Context, ag Agent, runID string) (*Response, error) {
 	a, ok := ag.(Resumer)
 	if !ok {
@@ -281,7 +283,13 @@ func (a *agentImpl) checkpointToolWrap(next model.ToolHandler) model.ToolHandler
 		}
 
 		idx := upsertStep(&run.Steps, StepRecord{Name: name, Status: "in_progress"})
-		_ = a.saveRun(ctx, *run)
+		if err := a.saveRun(ctx, *run); err != nil {
+			// No dispatch took place. A later successful save can record
+			// this as a safe retry, rather than an uncertain side effect.
+			run.Steps[idx].Status = "failed"
+			a.toolErr = err
+			return errResult(call.ID, "could not checkpoint tool before execution")
+		}
 		res := next(ctx, call)
 		if idx < 0 || idx >= len(run.Steps) || run.Steps[idx].Name != name {
 			idx = upsertStep(&run.Steps, StepRecord{Name: name, Status: "in_progress"})
@@ -290,13 +298,15 @@ func (a *agentImpl) checkpointToolWrap(next model.ToolHandler) model.ToolHandler
 		if res.Refused != "" {
 			run.Steps[idx].Status = "failed"
 			run.Steps[idx].Error = res.Content
-			_ = a.saveRun(ctx, *run)
-			return res
+		} else {
+			run.Steps[idx].Status = "done"
+			run.Steps[idx].Result = res.Content
+			run.Steps[idx].Error = ""
 		}
-		run.Steps[idx].Status = "done"
-		run.Steps[idx].Result = res.Content
-		run.Steps[idx].Error = ""
-		_ = a.saveRun(ctx, *run)
+		if err := a.saveRun(ctx, *run); err != nil {
+			a.toolErr = err
+			return errResult(call.ID, "could not checkpoint tool outcome")
+		}
 		return res
 	}
 }

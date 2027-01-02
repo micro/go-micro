@@ -172,6 +172,9 @@ func (a *agentImpl) resolveApprovedCalls(ctx context.Context, run *Run, tools []
 				}
 				callCtx := context.WithValue(ctx, approvedCallKey{}, toolCheckpointName(record.Call))
 				result = a.toolHandler()(callCtx, record.Call)
+				if a.toolErr != nil {
+					return nil, a.toolErr
+				}
 				if result.Refused != "" {
 					return nil, fmt.Errorf("approved tool refused: %s", result.Content)
 				}

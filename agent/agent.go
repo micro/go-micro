@@ -72,20 +72,20 @@ type Response struct {
 }
 
 type agentImpl struct {
-	schedules   scheduleState
-	lifecycle   sync.Mutex
-	tasks       taskState
-	onToken     func(string)
-	approvalErr error
-	opts        Options
-	model       model.Model
-	tools       *model.Tools
-	mem         Memory
-	server      server.Server
-	attached    bool
-	mu          sync.Mutex
-	sessionMu   sync.Mutex
-	sessions    map[string]*sessionLock
+	schedules scheduleState
+	lifecycle sync.Mutex
+	tasks     taskState
+	onToken   func(string)
+	toolErr   error
+	opts      Options
+	model     model.Model
+	tools     *model.Tools
+	mem       Memory
+	server    server.Server
+	attached  bool
+	mu        sync.Mutex
+	sessionMu sync.Mutex
+	sessions  map[string]*sessionLock
 
 	// ephemeral marks a short-lived sub-agent created by delegation.
 	// Ephemeral agents run with an isolated context: they load and
@@ -422,6 +422,15 @@ func (a *agentImpl) askLocked(ctx context.Context, runID, message, parentRunID s
 	if a.model == nil {
 		return nil, fmt.Errorf("agent: unknown model provider %q", a.opts.Provider)
 	}
+	// An interrupted tool may already have changed external state. Leave
+	// the record untouched until its owner reconciles the outcome.
+	if existing != nil {
+		for _, step := range existing.Steps {
+			if strings.HasPrefix(step.Name, "tool:") && step.Status == "in_progress" {
+				return nil, fmt.Errorf("agent run %s: unknown outcome for interrupted tool; reconcile before resuming", runID)
+			}
+		}
+	}
 	toolList, err := a.discoverTools()
 	if err != nil {
 		return nil, fmt.Errorf("discover tools: %w", err)
@@ -439,7 +448,7 @@ func (a *agentImpl) askLocked(ctx context.Context, runID, message, parentRunID s
 	a.spend.Store(0)
 	a.calls = map[string]int{}
 	a.pause = nil
-	a.approvalErr = nil
+	a.toolErr = nil
 
 	// Correlate this run's tool calls and surface lineage to wrappers. Keep
 	// the flow origin recovered from RPC metadata while assigning this agent
@@ -511,10 +520,10 @@ func (a *agentImpl) askLocked(ctx context.Context, runID, message, parentRunID s
 			Backoff:     a.opts.ModelRetryBackoff,
 			Jitter:      a.opts.ModelRetryJitter,
 		}, model.WithTokenHandler(a.onToken))
-		if a.approvalErr != nil {
-			err = a.approvalErr
+		if a.toolErr != nil {
+			err = a.toolErr
 		}
-		if a.pause != nil && a.pause.ApprovalID != "" && a.approvalErr == nil {
+		if a.pause != nil && a.pause.ApprovalID != "" && a.toolErr == nil {
 			return nil, pendingApproval(run)
 		}
 		if err != nil {
@@ -578,8 +587,8 @@ func (a *agentImpl) askLocked(ctx context.Context, runID, message, parentRunID s
 			}
 		}
 
-		if a.approvalErr != nil {
-			return nil, a.approvalErr
+		if a.toolErr != nil {
+			return nil, a.toolErr
 		}
 		if a.pause != nil && a.pause.ApprovalID != "" {
 			return nil, pendingApproval(run)
