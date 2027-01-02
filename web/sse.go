@@ -2,9 +2,11 @@
 package web
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -211,10 +213,21 @@ func (b *SSEBroadcaster) BroadcastEvent(eventType string, data interface{}) erro
 	return nil
 }
 
+func isSSEFormatted(message []byte) bool {
+	return (bytes.HasPrefix(message, []byte("event:")) || bytes.HasPrefix(message, []byte("data:"))) &&
+		bytes.HasSuffix(message, []byte("\n\n"))
+}
+
+func formatSSEData(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return "data: " + strings.ReplaceAll(s, "\n", "\ndata: ")
+}
+
 // BroadcastHTML sends raw HTML to clients (for htmx/datastar integration)
 func (b *SSEBroadcaster) BroadcastHTML(eventType string, html string) {
 	// Format as SSE with event type for htmx sse-swap
-	message := fmt.Sprintf("event: %s\ndata: %s\n\n", eventType, html)
+	message := fmt.Sprintf("event: %s\n%s\n\n", eventType, formatSSEData(html))
 	b.Broadcast([]byte(message))
 }
 
@@ -280,11 +293,11 @@ func (b *SSEBroadcaster) Handler() http.HandlerFunc {
 				if !ok {
 					return
 				}
-				// Check if message is already SSE formatted (contains "event:" or "data:")
-				if len(message) > 0 && (message[0] == 'e' || message[0] == 'd') {
+				// Write pre-formatted SSE frames verbatim; otherwise frame as SSE data lines.
+				if isSSEFormatted(message) {
 					w.Write(message)
 				} else {
-					fmt.Fprintf(w, "data: %s\n\n", message)
+					fmt.Fprintf(w, "%s\n\n", formatSSEData(string(message)))
 				}
 				flusher.Flush()
 
