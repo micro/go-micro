@@ -103,6 +103,23 @@ func AgentBaseURL(url string) AgentOption { return agent.BaseURL(url) }
 // AgentMaxTokens caps provider output tokens (0 leaves the provider default).
 func AgentMaxTokens(n int) AgentOption { return agent.MaxTokens(n) }
 
+// AgentContextWindow bounds estimated input plus reserved output.
+func AgentContextWindow(tokens int, count func(*model.Request) (int, error)) AgentOption {
+	return agent.ContextWindow(tokens, count)
+}
+
+// AgentToolScore ranks scoped tools before limiting the advertised set.
+func AgentToolScore(score func(string, model.Tool) int) AgentOption { return agent.ToolScore(score) }
+
+// AgentMaxModelCalls bounds Generate attempts per Ask.
+func AgentMaxModelCalls(n int) AgentOption { return agent.MaxModelCalls(n) }
+
+// AgentMaxInferenceTokens bounds estimated tokens across Generate attempts.
+func AgentMaxInferenceTokens(n int) AgentOption { return agent.MaxInferenceTokens(n) }
+
+// AgentFallback supplies a separately configured provider for transient retries.
+func AgentFallback(f model.NewFunc) AgentOption { return agent.Fallback(f) }
+
 // AgentEffort sets provider-specific reasoning effort.
 func AgentEffort(level string) AgentOption { return agent.Effort(level) }
 
@@ -241,6 +258,9 @@ func AgentWithCheckpoint(c Checkpoint) AgentOption { return agent.WithCheckpoint
 // AgentPending returns checkpointed agent runs that have not completed.
 // Use it at process startup to discover agent work that should be resumed.
 func AgentPending(ctx context.Context, a Agent) ([]AgentRun, error) { return agent.Pending(ctx, a) }
+
+// AgentReplay reads a completed response without running the agent.
+func AgentReplay(run AgentRun) (*AgentResponse, error) { return agent.Replay(run) }
 
 // AgentResume resumes a checkpointed agent run by id. Completed runs return
 // the persisted response, including completed tool-call metadata, without
