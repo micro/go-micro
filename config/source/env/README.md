@@ -26,6 +26,21 @@ Becomes
 }
 ```
 
+## String values
+
+By default, values that parse as integers or booleans are stored as those types (for example, `DATABASE_PORT=3306` becomes `3306` and `FEATURE_ENABLED=true` becomes `true`), allowing `Scan` to decode directly into `int` and `bool` struct fields.
+
+Pass `env.AsString()` to disable automatic number and boolean conversion and keep all values as strings:
+
+```go
+src := env.NewSource(
+    env.WithStrippedPrefix("APP"),
+    env.AsString(),
+)
+```
+
+With `env.AsString()`, values such as `0123`, `123456789012345678`, and `true` preserve their exact text for `String`, `StringSlice`, and `StringMap`, and changing `0123` to `123` produces a distinct changeset. Typed getters (`Int`, `Float64`, `Bool`) still parse the string values, but `Scan` uses JSON decoding, so scanning into non-string fields (such as `int` or `bool`) will fail when `env.AsString()` is enabled.
+
 ## Prefixes
 
 Environment variables can be namespaced so we only have access to a subset. Two options are available:
